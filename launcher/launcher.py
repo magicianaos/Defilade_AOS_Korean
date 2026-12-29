@@ -58,8 +58,8 @@ def patch_notes(info):
                             '게임 언어의 중국어(简体中文) 자리를 한국어로 바꾸는 방식입니다. 한국어 표·글꼴은 게임 폴더의 KR-AOS_Korean 폴더에 둡니다.',
                             '한글 글꼴은 게임 옵션 → LANGUAGE 아래 「한글 글꼴」에서 바꿉니다. 들어 있는 글꼴은 모두 SIL Open Font License 1.1 이고, 라이선스 원문도 같은 폴더에 있습니다: 본고딕(Adobe), '
                             + ', '.join(f"{f['name']}({f['by']})" for f in kr_fonts.EXTRA) + '.',
-                            '게임 파일을 통째로 배포하지 않습니다. 설치할 때 이 PC 의 Defilade.pck 에서 화면 글을 다루는 스크립트만 고치고, 바뀌는 부분(약 2.3MB)의 원본을 게임 폴더 안 백업 폴더에 보관합니다.',
-                            '원래대로 되돌리기는 상태에 따라 PCK를 복원하거나 유지합니다. PCK를 복원하는 경우에는 쓴 뒤 SHA-256을 확인합니다.',
+                            '게임 파일을 통째로 배포하지 않습니다. 설치할 때 이 PC 의 Defilade.pck 에서 화면 글을 다루는 스크립트 97~98개를 고치고, 바뀌는 부분(약 2.3MB)의 원본을 게임 폴더 안 백업 폴더에 보관합니다.',
+                            '원래대로 되돌리기는 상태에 따라 PCK를 복원하거나 유지합니다. PCK를 복원하는 경우에는 쓰기 전과 쓴 뒤 전체 SHA-256을 확인합니다.',
                             '게임이 업데이트되면 번역이 있는 글은 한국어로, 새로 생긴 글은 영어로 나옵니다. 한글패치가 풀리면 영어로 나오니 런처로 다시 설치하세요.',
                             '설치할 때 Steam에 게임 소유를 직접 확인합니다. Steam을 켜고 게임을 구매한 계정으로 로그인해 주세요.',
                             '세이브는 건드리지 않습니다. 게임 설정에서는 언어 값 하나만 중국어에서 영어로 바꿉니다(한글패치가 풀렸을 때 중국어가 나오지 않게).']})
@@ -408,7 +408,7 @@ class Api:
                 'can_install': state in ('original', 'other_patch') or (state == 'patched' and (not st.get('kr_files') or bool(st.get('net_addable')))),
                 # v1.5.5 다시 설치하기: 이 판이 이미 설치되어 [패치 설치하기]가 할 일이 없을 때(백업이 있어야 원본으로 되돌린 뒤 다시 설치)
                 'can_reinstall': state == 'patched' and bool(st.get('kr_files')) and not st.get('net_addable') and backup,
-                'can_restore': (backup and state in ('patched', 'other_patch')) or bool(st.get('net_present')),
+                'can_restore': bool(st.get('pending_revert')) or (backup and state in ('patched', 'other_patch')) or bool(st.get('net_present')),
                 'can_import': False}
 
     def status(self):

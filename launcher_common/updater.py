@@ -30,16 +30,19 @@ import hashlib
 import hmac
 import http.client
 import json
+import mmap
 import os
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -67,6 +70,7 @@ MAX_SUMS = 64 * 1024
 MAX_EXE = 300 * 1024 * 1024
 SUMS_NAMES = ('sha256.txt', 'sha256sums.txt')
 FINISH_FLAG = '--finish-update'
+BUNDLE_PART_MAX = 32 * 1024 * 1024   # 이전 런처 확인 때 묶음 항목 하나를 푸는 상한
 HANDOFF_FLAG = '--handoff'
 FROM_FLAG = '--from-version'            # (첫 전환) 옛 런처의 판. 기록용일 뿐이고, 없는 옛 형식도 그대로 받는다
 CONFIRM_ENV = 'KR_AOS_UPDATE_CONFIRM'   # 바꿔 끼운 뒤 다시 켠 런처가 「시작됨」을 적을 파일
@@ -835,6 +839,8 @@ def _k32():
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, wintypes.LPDWORD]
+    k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
     return k32
 
 
@@ -859,18 +865,30 @@ def wait_for_pid_exit(pid, timeout):
 class _ParentWaiter:
     """옛 런처 프로세스를 「준비됨」을 알리기 전에 잡아 둔다(Windows 는 SYNCHRONIZE 핸들 — pid 재사용에도 안전).
     권한이 없어 SYNCHRONIZE 로 못 열면(ERROR_ACCESS_DENIED) 「이미 끝남」으로 보지 않고 조회 권한(QUERY_LIMITED)으로 다시 연다.
-    그것도 거부되면 denied=True — 마무리 쪽은 아무것도 바꾸지 않고 거부한다."""
+    그것도 거부되면 denied=True — 마무리 쪽은 아무것도 바꾸지 않고 거부한다(12-21 검토 9번)."""
 
-    def __init__(self, pid, wait_fn=None, k32=None):
+    def __init__(self, pid, wait_fn=None, k32=None, *, query_image=False):
         self.pid, self.fn, self.handle, self.k32 = int(pid), wait_fn, None, None
         self.denied, self.polling = False, False
         if wait_fn is None and sys.platform == 'win32' and self.pid > 0:
             self.k32 = k32 or _k32()
-            self.handle = self.k32.OpenProcess(0x00100000, False, self.pid)       # SYNCHRONIZE
+            access = 0x00100000 | (0x00001000 if query_image else 0)
+            self.handle = self.k32.OpenProcess(access, False, self.pid)
             if not self.handle and _last_error() == ERROR_ACCESS_DENIED:
                 self.handle = self.k32.OpenProcess(0x00001000, False, self.pid)   # PROCESS_QUERY_LIMITED_INFORMATION
                 self.polling = bool(self.handle)
                 self.denied = not self.handle
+
+    def image(self):
+        if not self.handle or not self.k32:
+            return None
+        import ctypes
+        from ctypes import wintypes
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buffer))
+        if self.k32.QueryFullProcessImageNameW(self.handle, 0, buffer, ctypes.byref(size)):
+            return Path(buffer.value).resolve()
+        return None
 
     def _alive_by_exit_code(self):
         import ctypes
@@ -980,13 +998,59 @@ def disk_free(path):
     return shutil.disk_usage(path).free
 
 
+def _target_identity(path, pid):
+    size = path.stat().st_size
+    return {'path': str(path), 'pid': pid, 'size': size, 'sha256': file_sha256(path)}
+
+def _bundle_parts(data):
+    """PyInstaller 묶음(exe 바이트)의 항목을 (이름, 종류, 내용을 꺼내는 함수)로 차례로 준다. 묶음이 아니면 ValueError."""
+    at = data.rfind(b'MEI\x0c\x0b\x0a\x0b\x0e')                    # 묶음 끝 표식(88바이트)
+    if at < 0:
+        raise ValueError('PyInstaller 묶음이 아님')
+    _magic, length, toc_at, toc_size = struct.unpack('!8sIII', data[at:at + 20])
+    start = at + 88 - length
+    if start < 0 or start + toc_at + toc_size > at:
+        raise ValueError('묶음 목록 위치가 올바르지 않음')
+    toc, i = data[start + toc_at:start + toc_at + toc_size], 0
+    while i < len(toc):
+        size, pos, packed, _full, zipped, kind = struct.unpack('!iIIIBc', toc[i:i + 18])
+        if size < 18:
+            raise ValueError('묶음 목록이 손상됨')
+
+        def read(begin=start + pos, count=packed, zipped=zipped):
+            raw = data[begin:begin + count]
+            return zlib.decompressobj().decompress(raw, BUNDLE_PART_MAX) if zipped else raw
+        yield toc[i + 18:i + size].rstrip(b'\0').decode('utf-8', 'replace'), kind, read
+        i += size
+
+def _is_previous_launcher(old, new):
+    """old 가 new 와 같은 제품의 이전 런처인지 파일 내용으로 본다. 파일 이름은 보지 않는다(「… (1).exe」처럼 바꿔 쓰는 경우가 많음).
+      1) PyInstaller 묶음 안에 이 자기 업데이트 모듈(launcher_common.updater)이 들어 있음
+      2) 실행 스크립트나 payload/manifest.json 에 new 의 배포 이름 앞부분(예 Defilade_KR_Patch_)이 적혀 있음 —
+         이전 런처는 이 값(asset_prefix)으로 새 exe 를 고르므로, 정상 업데이트라면 반드시 맞는다"""
+    name = re.fullmatch(r'(.+[_-])v?\d+(?:\.\d+)+(?:[-_][A-Za-z][A-Za-z0-9.-]*)?\.exe', new.name, re.I)
+    if not name:
+        return False
+    prefix, module, product = name[1].encode('utf-8'), False, False
+    try:
+        with old.open('rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            for part, kind, read in _bundle_parts(data):
+                if kind == b'z':
+                    module = module or b'launcher_common.updater' in read()
+                elif kind == b's' or part.replace('\\', '/') == 'payload/manifest.json':
+                    product = product or prefix in read()
+    except (OSError, ValueError, struct.error, zlib.error):
+        return False
+    return module and product
+
+
 def finish_update(old_path, pid, *, new_path=None, updates_root=None, handoff=None, from_version='', wait_timeout=60.0,
                   confirm_timeout=CONFIRM_TIMEOUT, confirm_grace=CONFIRM_GRACE, popen=None, wait_fn=None,
                   replace_fn=os.replace, sleep=time.sleep):
     """새 exe(업데이트 폴더 안의 검증본)가 옛 exe 를 같은 이름으로 바꿔 끼운다.
     handoff 표가 있으면 준비가 끝난 뒤 <root>/handoff/<표>.json 에 「ready」를 적는다(옛 런처는 그걸 본 뒤에만 닫힌다).
     바꿔 끼우기에 성공하면 다시 켜기 전에 「방금 업데이트로 바뀜」 표시(<첫 폴더>/handoff/updated-<slug>.json)를 직접 남긴다.
-    옛 런처가 인계 기록을 적지 못하는 옛 형식(--finish-update <경로> <pid>)이어도 다시 켠 새 런처가 이 표시로 패치 설치를 이어간다."""
+    옛 런처가 인계 기록을 적지 못하는 옛 형식(--finish-update <경로> <pid>)이어도 다시 켠 새 런처가 이 표시로 패치 설치를 이어간다(12-21)."""
     roots = _roots(updates_root)
     new = Path(new_path) if new_path else (Path(sys.executable) if getattr(sys, 'frozen', False) else None)
     try:
@@ -1004,7 +1068,7 @@ def finish_update(old_path, pid, *, new_path=None, updates_root=None, handoff=No
             _write_json(hfile, {'state': 'refused', 'code': code, 'reason': message[:200]})
         return FINISH_REFUSED
 
-    lock, slug = None, ''
+    lock, slug, waiter = None, '', None
     try:
         if new_resolved is None:
             return refuse('새 exe 를 찾을 수 없음')
@@ -1027,19 +1091,31 @@ def finish_update(old_path, pid, *, new_path=None, updates_root=None, handoff=No
         if not lock.acquire():
             lock = None
             return refuse('다른 업데이트가 같은 런처를 바꾸는 중', 'busy_other')
+        waiter = _ParentWaiter(pid, wait_fn, query_image=True)
+        image = None if waiter.denied else waiter.image()
+        # 12-21 이전 런처(인계 확인 없는 옛 형식)는 새 exe 를 띄우고 1.5초쯤 뒤 닫혀, 여기 오기 전에 이미 끝나 있을 수 있다.
+        # 그때는 견줄 프로세스가 없으므로 아래의 인계 기록·파일 내용 확인으로만 가린다. 살아 있으면 반드시 같은 파일이어야 한다.
+        if waiter.denied or (image != old and not (image is None and waiter.wait(0))):
+            return refuse('바꿀 파일과 실행 중인 옛 런처 이미지가 다릅니다')
+        identity = _target_identity(old, pid)
+        if hfile is not None and hfile.exists():
+            ticket = _read_json(hfile)
+            if ticket.get('state') != 'target' or ticket.get('target') != identity:
+                return refuse('옛 런처 경로·크기·해시·프로세스가 인계 기록과 다릅니다')
+        elif not _is_previous_launcher(old, new):
+            return refuse('바꿀 파일이 이 제품의 이전 런처가 아닙니다')
         probe = old.with_name('.kr-aos-write-%d.tmp' % os.getpid())
         try:
             probe.write_bytes(b'')
             probe.unlink()
         except OSError as e:
             return refuse('런처 폴더에 쓸 수 없음: %s' % e, 'no_write')
-        try:                                                      # .new 복사 + .old 복사가 들어갈 자리. 옛 런처를 닫기 전에 본다
+        try:                                                      # .new 복사 + .old 복사가 들어갈 자리(12-21 검토 3번). 옛 런처를 닫기 전에 본다
             need, free = new.stat().st_size + old.stat().st_size + TARGET_SPARE, disk_free(old.parent)
         except OSError as e:
             return refuse('런처 폴더의 여유 공간을 확인하지 못함: %s' % e, 'no_write')
         if free < max(need, new.stat().st_size * 2 + TARGET_SPARE):
             return refuse('런처 폴더 드라이브의 여유 공간 부족 (남은 %d MiB)' % (free // (1024 * 1024)), 'disk_target')
-        waiter = _ParentWaiter(pid, wait_fn)
         try:
             if waiter.denied:
                 return refuse('옛 런처 프로세스(pid %s)를 확인할 권한이 없음' % pid)
@@ -1066,19 +1142,26 @@ def finish_update(old_path, pid, *, new_path=None, updates_root=None, handoff=No
         deadline = time.monotonic() + wait_timeout
         # 1) 새 exe 를 옆자리(.new)에 복사·디스크까지 쓰기·확인 → 2) 옛 exe 를 .old.tmp 로 복사·확인한 뒤 .old 로 바꿔 끼움
         #    → 3) .new 를 옛 이름으로 한 번에 바꿔 끼움. 옛 경로와 기존 .old 에는 언제나 온전한 파일이 있다.
-        #    백신이 막 만든 파일을 잠깐 쥐는 경우가 많아 복사·해시도 다시 시도한다.
+        #    백신이 막 만든 파일을 잠깐 쥐는 경우가 많아 복사·해시도 다시 시도한다(12-21 검토 3번).
         try:
             _retry(lambda: tmp.unlink(missing_ok=True), deadline, sleep)
             _retry(lambda: _copy_fsync(new, tmp), deadline, sleep)
             if _retry(lambda: file_sha256(tmp), deadline, sleep) != digest:
                 raise OSError('복사한 파일의 확인값이 다릅니다')
-            old_digest = _retry(lambda: file_sha256(old), deadline, sleep)
+            if _target_identity(old, pid) != identity:
+                raise OSError('종료 후 옛 런처의 파일이 바뀌었습니다')
+            old_digest = identity['sha256']
             _retry(lambda: backup_tmp.unlink(missing_ok=True), deadline, sleep)
             _retry(lambda: _copy_fsync(old, backup_tmp), deadline, sleep)
             if _retry(lambda: file_sha256(backup_tmp), deadline, sleep) != old_digest:
                 raise OSError('백업(.old)의 확인값이 다릅니다')
             _retry(lambda: replace_fn(backup_tmp, backup), deadline, sleep)
-            _retry(lambda: replace_fn(tmp, old), deadline, sleep)
+            def replace_target():
+                if _target_identity(old, pid) != identity:
+                    raise ValueError('교체 직전에 옛 런처의 파일이 바뀌었습니다')
+                replace_fn(tmp, old)
+
+            _retry(replace_target, deadline, sleep)
         except BaseException as e:                                # noqa: BLE001  어떤 실패든 원래 exe 유지가 우선
             log('교체 실패, 원래 exe 그대로: %s' % e)
             for leftover in (tmp, backup_tmp):
@@ -1090,10 +1173,16 @@ def finish_update(old_path, pid, *, new_path=None, updates_root=None, handoff=No
             _write_result(root, ok=False, confirmed=False, slug=slug, version=version,
                           error='이전 런처 파일이 잠겨 있어 교체하지 못했습니다.' if locked else '교체 중 오류가 나 원래 버전으로 계속합니다.')
             _drop_resume(root, slug)
-            _relaunch_plain(old, popen, log)
-            return FINISH_RESTORED
+            try:
+                verified = _target_identity(old, pid) == identity
+            except OSError:
+                verified = False
+            if verified:
+                _relaunch_plain(old, popen, log)
+                return FINISH_RESTORED
+            return refuse('교체 대상이 바뀌어 다시 실행하지 않았습니다')
         log('교체 완료: %s (백업 %s)' % (old, backup.name))
-        flag_root = roots[0]                                      # 다시 켠 런처의 SelfUpdater 가 보는 폴더(런처마다 첫째 폴더가 다를 수 있다)
+        flag_root = roots[0]                                      # 다시 켠 런처가 업데이트 표시를 확인하는 폴더
         if _write_updated(flag_root, slug, from_version, version):
             log('「방금 업데이트로 바뀜」 표시를 남김 (%s → %s)' % (from_version or '이전 판', version))
         return _relaunch_and_confirm(old, backup, root, version, popen, log, confirm_timeout, replace_fn, sleep,
@@ -1102,6 +1191,8 @@ def finish_update(old_path, pid, *, new_path=None, updates_root=None, handoff=No
         log('예기치 못한 오류: %r' % (e,))
         return FINISH_REFUSED
     finally:
+        if waiter is not None:
+            waiter.close()
         if lock is not None:
             lock.release()
 
@@ -1297,7 +1388,10 @@ def finish_update_main(argv, defer_confirm=True, **kwargs):
     handoff, from_version = None, ''
     if HANDOFF_FLAG in rest[2:]:
         i = rest.index(HANDOFF_FLAG, 2)
-        handoff = rest[i + 1] if i + 1 < len(rest) and TOKEN.fullmatch(rest[i + 1]) else None
+        if i + 1 >= len(rest) or not TOKEN.fullmatch(rest[i + 1]):
+            _log_to(_roots(kwargs.get('updates_root'))[0], '거부: --handoff 인자가 올바르지 않음')
+            return FINISH_REFUSED
+        handoff = rest[i + 1]
     if FROM_FLAG in rest[2:]:
         i = rest.index(FROM_FLAG, 2)
         value = rest[i + 1] if i + 1 < len(rest) else ''
@@ -1559,11 +1653,10 @@ class SelfUpdater:
         token = secrets.token_hex(12)
         hfile = self.root / 'handoff' / (token + '.json')
         try:
-            hfile.parent.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
-        try:
-            command = [str(staged.path), FINISH_FLAG, str(self.exe), str(os.getpid()), HANDOFF_FLAG, token]
+            old = self.exe.resolve()
+            if not _write_json(hfile, {'state': 'target', 'target': _target_identity(old, os.getpid())}):
+                raise OSError('옛 런처 인계 기록을 저장하지 못했습니다')
+            command = [str(staged.path), FINISH_FLAG, str(old), str(os.getpid()), HANDOFF_FLAG, token]
             if parse_version(self.current) is not None:
                 command += [FROM_FLAG, str(self.current)]            # 「방금 업데이트로 바뀜」 표시에 적을 옛 판(기록용)
             child = spawn(command, self.popen, str(staged.path.parent))
@@ -1600,7 +1693,7 @@ class SelfUpdater:
             raise
         self._log('새 런처가 준비됐습니다. 이 런처를 종료합니다.')
         if self.exit_fn:
-            # exit_fn(창 닫기 등)이 화면 스레드 대기에 걸려도 새 런처가 기다리다 포기하지 않게 강제 종료 타이머를 먼저 건다
+            # exit_fn(창 닫기 등)이 화면 스레드 대기에 걸려도 새 런처가 기다리다 포기하지 않게 강제 종료 타이머를 먼저 건다(12-21 검토 5번)
             # exit_fn 이 정상으로 돌아오면(시험·창 없는 사용) 타이머를 거두고, 돌아오지 못하고 멈춰 있을 때만 강제 종료한다
             timer = threading.Timer(max(0.0, self.exit_grace), self._hard_exit, (0,))
             timer.daemon = True

@@ -49,6 +49,15 @@ BACKUP_SUB = 'Defilade'
 # 지원 빌드(맨 앞 = 주 빌드, 최신). 새 빌드 대응 = 여기에 한 항목(+ 설치 자료 만들기). 옛 빌드는 Steam 이 더 내려 주지 않으면 뺀다.
 # [공개하지 않음] 배포판에는 빌드마다 정품 확인에 쓰는 값이 더 있다.
 BUILDS = {
+    '27745943': {
+        'game_version': 'v0.1.281',
+        'exe_sha': 'a8132ab75b273c3244e51f0bb4e2fa7e61329d5da5cfd663b155e05902434b58',
+        'exe_size': 259065065,
+        'pck_sha': 'b85480cf0fa23218f2dc1b765e330a5538c32bb979fb69560e635bf32d5f8dd8',
+        'pck_size': 7501791964,
+        'sentry_sha': 'ffe77c03e570968b34f0302503927bad00912e9fe2ce52b46b8c65080199d7c8',
+        'sentry_size': 1666560,
+    },
     '27745522': {   # Steam 공개 빌드(v0.1.280, 지형 생성 손질). pck 만 바뀜(exe·dll 은 27743284 와 같음)
         'game_version': 'v0.1.280',
         'exe_sha': 'a8132ab75b273c3244e51f0bb4e2fa7e61329d5da5cfd663b155e05902434b58', 'exe_size': 259065065,
@@ -391,14 +400,15 @@ def prepare():
     try:
         m = json.loads(resource_path(manifest).read_text(encoding='utf-8-sig'))
         net = m.get('net') or {}
-        items = [('payload/' + i['src'], i['size'], i['sha256']) for i in [*m['files'], *(net[k] for k in ('dll', 'overlay') if k in net), *(m.get('mod') or [])]]
+        rows = [*m['files'], *(net[k] for k in ('dll', 'overlay') if k in net), *(m.get('mod') or [])]
+        items = [(i['src'], _safe(resource_path('payload'), i['src']), i['size'], i['sha256']) for i in rows]
     except OSError as e:
         return explain(e, [manifest])
     except Exception as e:   # noqa: BLE001  JSON 이 아니거나 모양이 다름
         return _failure('broken', [manifest], e)
     absent, broken = [], []
-    for name, size, digest in items:
-        path = resource_path(name)
+    for source, path, size, digest in items:
+        name = 'payload/' + source
         try:
             if not path.is_file():
                 absent.append(name)
@@ -465,10 +475,12 @@ def _safe(root, relative):
 def _atomic_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = _spare(path)
-    with temp.open('xb'):
-        pass
+    written = temp.open('x', encoding='utf-8')      # try 밖: 같은 이름이 이미 있으면 여기서 멈추고, 있던 파일은 지우지 않는다
     try:
-        temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        with written:
+            written.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+            written.flush()
+            os.fsync(written.fileno())
         os.replace(temp, path)
     except OSError:
         _drop(temp)
@@ -850,8 +862,12 @@ class Backend:
         owner = next((b for b, s in BUILDS.items() if record.get('sha256_before') == s['pck_sha'] and record.get('size_before') == s['pck_size']), '')
         if not owner or (spec is not None and owner != spec['build']):
             return None
-        ranges = record.get('ranges') or []
-        if sum(r.get('length', 0) for r in ranges) != len(data):
+        ranges = record.get('ranges')
+        if not isinstance(ranges, list) or not ranges:
+            return None
+        if any(not isinstance(r, dict) or type(r.get('length')) is not int or r['length'] <= 0 for r in ranges):
+            return None
+        if sum(r['length'] for r in ranges) != len(data):
             return None
         chunks, cursor = [], 0
         for r in ranges:
@@ -1624,6 +1640,7 @@ class Backend:
         state, version, spec = self._pck_state(game)
         kr_ok = self._kr_files_state(game)
         result = {'state': state, 'sha256': '', 'backup_ok': self.check_backup(game),
+                  'pending_revert': _safe(self._backup_root(game), 'pck-revert.json').is_file(),
                   'known_build': state in ('original', 'patched'), 'known_patched': version if state == 'other_patch' else '',
                   'game_version': spec['game_version'] if spec and state in ('original', 'patched', 'other_patch') else '',
                   'files_build': spec['build'] if spec else '',
@@ -1710,14 +1727,123 @@ class Backend:
         except OSError:
             pass
 
-    def _revert_ranges(self, pck, record, chunks, log):
-        with Path(pck).open('r+b') as f:
-            for r, piece in zip(record['ranges'], chunks):
-                f.seek(r['offset'])
-                f.write(piece)
-            f.truncate(record['size_before'])
-            f.flush()
-            os.fsync(f.fileno())
+    @staticmethod
+    def _revert_plan(record, chunks):
+        size = record['size_before']
+        ranges = record['ranges']
+        if not ranges or len(ranges) != len(chunks):
+            raise PatchError('되돌리기 백업의 범위 수와 자료 수가 다릅니다.')
+        plan = []
+        for row, piece in zip(ranges, chunks):
+            offset, length = row['offset'], row['length']
+            if (type(offset) is not int or type(length) is not int or offset < 0
+                    or length <= 0 or length != len(piece) or offset + length > size
+                    or hashlib.sha256(piece).hexdigest() != row['sha256_old']):
+                raise PatchError('되돌리기 백업의 범위 또는 내용이 올바르지 않습니다.')
+            plan.append((offset, piece))
+        plan.sort(key=lambda entry: entry[0])
+        if any(a + len(piece) > b for (a, piece), (b, _) in zip(plan, plan[1:])):
+            raise PatchError('되돌리기 백업의 범위가 겹칩니다.')
+        return plan
+
+    @staticmethod
+    def _revert_hashes(handle, plan, size, current_size):
+        """한 번 읽어 현재 파일과 되돌린 결과의 전체 해시를 같이 계산한다."""
+        current, restored = hashlib.sha256(), hashlib.sha256()
+        saved = []
+        handle.seek(0)
+
+        def unchanged(count):
+            while count:
+                block = handle.read(min(count, 4 * 1024 * 1024))
+                if not block:
+                    raise PatchError('되돌리기 중 파일 길이가 바뀌었습니다.')
+                current.update(block)
+                restored.update(block)
+                count -= len(block)
+
+        for offset, piece in plan:
+            unchanged(offset - handle.tell())
+            old = handle.read(len(piece))
+            if len(old) != len(piece):
+                raise PatchError('되돌리기 전에 백업 범위를 다 읽지 못했습니다.')
+            current.update(old)
+            restored.update(piece)
+            saved.append(old)
+        unchanged(size - handle.tell())
+        tail = handle.read(current_size - size)
+        if len(tail) != current_size - size or handle.read(1):
+            raise PatchError('되돌리기 중 파일 길이가 바뀌었습니다.')
+        current.update(tail)
+        return current.hexdigest(), restored.hexdigest(), saved, tail
+
+    @staticmethod
+    def _write_revert(handle, plan, size):
+        for offset, piece in plan:
+            handle.seek(offset)
+            if handle.write(piece) != len(piece):
+                raise OSError('되돌리기 범위를 끝까지 쓰지 못했습니다.')
+        handle.truncate(size)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+    def _revert_ranges(self, pck, record, chunks, log, *, allow_partial=False):
+        pck = Path(pck)
+        size = record['size_before']
+        expected = record['sha256_before']
+        appended = record.get('appended', 0)
+        if type(appended) is not int or appended < 0:
+            raise PatchError('되돌리기 백업의 덧붙임 크기가 올바르지 않습니다.')
+        plan = self._revert_plan(record, chunks)
+        journal = _safe(self._backup_root(pck.parent), 'pck-revert.json')
+        identity = [size, expected, appended, [[offset, hashlib.sha256(piece).hexdigest()] for offset, piece in plan]]
+        pending = None
+        if journal.exists():
+            pending = json.loads(journal.read_text(encoding='utf-8'))
+            if pending.get('plan') != identity:
+                raise PatchError('남은 되돌리기 작업 기록이 현재 백업과 다릅니다.')
+        log('[진행 20%] 되돌린 결과의 전체 확인값을 먼저 계산합니다')
+        with pck.open('r+b') as handle:
+            original_stat = os.fstat(handle.fileno())
+            current_size = original_stat.st_size
+            if not size <= current_size <= size + appended:
+                raise PatchError('Defilade.pck 가 백업할 때와 크기가 다릅니다.')
+            current, restored, saved, tail = self._revert_hashes(handle, plan, size, current_size)
+            if restored != expected:
+                raise PatchError('되돌릴 결과가 원본과 다릅니다. Defilade.pck 를 바꾸지 않았습니다.')
+            if current == expected:
+                if pending is not None:
+                    journal.unlink()
+                return
+            if pending is None:
+                hashes = {r['offset']: (r['sha256_old'], r['sha256_new']) for r in record['ranges']}
+                observed = [hashlib.sha256(piece).hexdigest() for piece in saved]
+                known = (observed == [hashes[o][1] for o, _ in plan]
+                         or (len(tail) == appended and appended and observed == [hashes[o][0] for o, _ in plan]))
+                if not known and not allow_partial:
+                    raise PatchError('Defilade.pck 가 이 런처가 고친 상태가 아닙니다.')
+            else:
+                log('이전 되돌리기 작업 기록을 확인해 원본 복구를 이어갑니다.')
+            latest = pck.stat()
+            if ((latest.st_dev, latest.st_ino, latest.st_size, latest.st_mtime_ns)
+                    != (original_stat.st_dev, original_stat.st_ino, current_size, original_stat.st_mtime_ns)):
+                raise PatchError('전체 확인 뒤 Defilade.pck 가 바뀌어 작업을 멈췄습니다.')
+            if pending is None:
+                _atomic_json(journal, {'plan': identity, 'sha256': current, 'size': current_size,
+                                      'ranges': [piece.hex() for piece in saved], 'tail': tail.hex()})
+            try:
+                self._write_revert(handle, plan, size)
+                log('[진행 40%] 되돌린 파일의 전체 확인값을 확인합니다')
+                if file_sha256(pck) != expected:
+                    raise PatchError('되돌린 pck 가 원본과 다릅니다.')
+            except Exception:
+                if pending is None:
+                    undo = [(offset, piece) for (offset, _), piece in zip(plan, saved)]
+                    self._write_revert(handle, [*undo, (size, tail)], current_size)
+                    if file_sha256(pck) == current:
+                        journal.unlink()
+                raise
+        journal.unlink()
 
     def _stale_backup(self, game, spec, log):
         """다른 빌드(게임 업데이트 전)의 백업이 남아 있으면 지우지 않고 이름을 바꿔 비켜 둔다."""
@@ -1737,6 +1863,8 @@ class Backend:
         with _operation_lock(game):
             game = Path(game)
             pck = game / PCK_NAME
+            if _safe(self._backup_root(game), 'pck-revert.json').exists():
+                raise PatchError('끝나지 않은 되돌리기 작업이 있습니다. [원래대로 되돌리기]를 먼저 눌러 주세요.')
             check = _preflight(game)
             spec = self.specs[check['build_id']]
             log(f'[진행 5%] 게임 파일 확인(Steam 빌드 {spec["build"]})')
@@ -1845,7 +1973,7 @@ class Backend:
             except Exception as e:
                 left = self._undo_held(hold)
                 if written:
-                    self._revert_ranges(pck, *self._backup(game, spec), log)
+                    self._revert_ranges(pck, *self._backup(game, spec), log, allow_partial=True)
                     if file_sha256(pck) != spec['pck_sha']:
                         raise PatchError('원상 복구 확인에 실패했습니다. 백업을 보존했습니다. Steam 무결성 검사를 해 주세요.' + (' ' + left if left else '')) from e
                 if _sha_or_empty(game / SENTRY_DLL) in self._proxies() or self._mod_here(game):
@@ -1880,7 +2008,8 @@ class Backend:
             if game_running():
                 raise PatchError('Defilade가 실행 중입니다. 게임을 완전히 종료해 주세요.')
             net_present = self.net is not None and self._net_state(game)['present']
-            if self.install_mode(game) == 'net_only':
+            pending_revert = _safe(self._backup_root(game), 'pck-revert.json').exists()
+            if not pending_revert and self.install_mode(game) == 'net_only':
                 # v1.5.6: 안전망만 설치한 상태(새 게임 빌드). 남은 옛 빌드 백업으로 새 pck 를 되쓰지 않도록 pck 복구는 부르지 않는다
                 pck_note = 'Defilade.pck 는 안전망만 설치한 상태라 건드리지 않았습니다.'
             else:
@@ -1941,25 +2070,16 @@ class Backend:
             raise PatchError(message + ' Steam에서 게임 파일 무결성을 검사해 주세요.')
         backup = self._backup(game)
         if backup is None:
-            if soft:
+            if soft and not _safe(self._backup_root(game), 'pck-revert.json').exists():
                 return 'Defilade.pck 원본 백업이 없어(게임 업데이트로 새 파일이면 정상) pck 는 그대로 두었습니다.'
             raise PatchError('검증된 원본 백업이 없습니다. Steam에서 게임 파일 무결성을 검사하면 원본으로 돌아갑니다.')
         record, chunks = backup
-        appended = int(record.get('appended', 0))
-        size = pck.stat().st_size if pck.is_file() else -1
-        if size not in (record['size_before'], record['size_before'] + appended):
-            return stop('Defilade.pck 가 백업할 때와 다릅니다(게임 업데이트?).')
-        current = [hashlib.sha256(b).hexdigest() for b in _read_ranges(pck, record['ranges'])]
-        if current == [r['sha256_new'] for r in record['ranges']] or (appended and size == record['size_before'] + appended
-                                                                     and current == [r['sha256_old'] for r in record['ranges']]):
-            log('[진행 20%] 백업한 원본 바이트를 되씁니다')
+        try:
             self._revert_ranges(pck, record, chunks, log)
-        elif current != [r['sha256_old'] for r in record['ranges']]:
-            return stop('Defilade.pck 가 이 런처가 고친 상태가 아닙니다(게임 업데이트?). 덮어쓰지 않았습니다.')
-        log('[진행 40%] 원본 확인값 계산 중(수십 초 걸릴 수 있습니다)')
-        after = file_sha256(pck, lambda r: log(f'[진행 {40 + int(r * 50)}%] 원본 확인 중'))
-        if after != record['sha256_before']:
-            raise PatchError('되돌린 pck 가 원본과 다릅니다. 백업은 남겨 두었습니다. Steam에서 게임 파일 무결성을 검사해 주세요.')
+        except (PatchError, FileNotFoundError) as exc:
+            if soft and not _safe(self._backup_root(game), 'pck-revert.json').exists():
+                return stop(str(exc))
+            raise
         return ''
 
 

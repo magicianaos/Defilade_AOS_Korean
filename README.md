@@ -2,8 +2,8 @@
 
 > **먼저 알아 두실 것**
 >
-> - 이것은 **아직 배포하지 않은 v1.5.18 의 준비 소스**입니다. 지금 받을 수 있는 v1.5.17 과 다를 수 있습니다.
-> - 지금 배포 중인 런처(v1.5.17)의 안내에는 「언어 스크립트 두 개만」 고친다고 적혀 있습니다. **이 안내는 틀렸고, 실제로 고치는 스크립트는 약 98개입니다**(v1.5.17 은 97개, v1.5.18 은 게임 빌드에 따라 97개나 98개). 런처의 안내 문구는 다음 판에서 고칩니다.
+> - 이 소스는 게임 v0.1.281과 Steam 빌드 27745943을 지원하는 KR-AOS v1.5.18에 대응합니다.
+> - v1.5.18 런처는 설치 안내를 게임 빌드별 스크립트 97~98개와 백업 약 2.3MB로 바로잡았습니다.
 
 Steam 게임 Defilade 의 비공식 한글패치(만든 곳: KR-AOS)에서 **런처와 한글용 DLL 의 코드**를 공개한 것입니다.
 런처가 내 PC 에서 무엇을 하는지 직접 읽어 볼 수 있게 하려고 올립니다.
@@ -14,11 +14,11 @@ Steam 게임 Defilade 의 비공식 한글패치(만든 곳: KR-AOS)에서 **런
 ## 하는 일
 
 1. Steam 으로 설치한 Defilade 를 찾고, 정품인지와 지원하는 빌드인지 확인합니다.
-2. 바꿀 부분의 원본을 게임 폴더 안에 보관한 뒤 `Defilade.pck` 에서 화면 글을 다루는 스크립트를 고칩니다. 빌드 27745522 와 27743284 는 98개, 27690032 는 97개이고, 바뀌는 부분은 약 2.3MB 입니다(v1.5.18 설치 자료에서 센 값).
+2. 바꿀 부분의 원본을 게임 폴더 안에 보관한 뒤 `Defilade.pck` 에서 화면 글을 다루는 스크립트를 고칩니다. 빌드 27745943·27745522·27743284는 98개, 27690032 는 97개이고, 바뀌는 부분은 약 2.3MB 입니다(v1.5.18 설치 자료에서 센 값).
 3. 번역 표, 글꼴, 한글용 DLL 을 넣습니다.
 4. 런처 업데이트 전 패치 설치가 확인됐고(이전 런처의 기록이 없으면 새 런처가 이미 깔린 패치를 확인하고) 새 런처에서 게임 실행 여부와 설치 상태, 정품·지원 빌드 등 필요한 확인을 통과하면 새 패치 설치를 자동으로 시도합니다.
 5. [원래대로 되돌리기]를 누르면 상태에 따라 다음과 같이 합니다.
-   - 한글패치가 깔린 게임: 보관한 원본을 `Defilade.pck` 에 되쓰고, 파일 전체의 SHA-256 이 원본과 같은지 확인합니다. DLL 도 원래 것으로 돌리고 한국어 파일을 지웁니다.
+   - 한글패치가 깔린 게임: 보관한 원본을 `Defilade.pck` 에 되쓰고, 파일 전체의 SHA-256이 원본과 같은지 쓰기 전과 쓴 뒤에 확인합니다. DLL 도 원래 것으로 돌리고 한국어 파일을 지웁니다.
    - 안전망(한글용 DLL 과 함께 넣는 파일)만 설치한 상태에서는 PCK를 그대로 둡니다. 백업과 맞지 않는 새 PCK는 안전망이 있으면 그대로 두고 안전망과 확인된 한국어 파일을 정리합니다. 안전망이 없으면 해당 복구 단계에서 오류를 안내합니다.
    - 사용자가 수정한 한국어 파일은 그대로 두며, 수정한 모드 순서 파일은 별도 이름으로 보존할 수 있습니다.
 
@@ -33,7 +33,7 @@ Steam 게임 Defilade 의 비공식 한글패치(만든 곳: KR-AOS)에서 **런
 | `kraos_sentry_orig.dll` | 원래 있던 위 DLL 의 이름을 바꿔 보존한 것 |
 | `libsentry_orig.dll` | DefiladeSE 를 손으로 설치한 경우에만 다룸 |
 | `KR-AOS_Korean\` | 번역 표, 글꼴과 글꼴 라이선스, 덧씌움 파일. 게임 실행 중에 상태 기록(`_kraos_status.json`)과 언어·글꼴 선택(`_kraos_language.cfg`, `_kraos_font.cfg`)이 생길 수 있음. 배포한 DLL 은 합친 표(`_kraos_merged.pck`)도 만들지만, 공개한 DLL 소스는 만들지 않음 |
-| `KR-AOS_한글패치_백업\Defilade\` | 되돌리기용 원본 바이트와 설치 기록 |
+| `KR-AOS_한글패치_백업\Defilade\` | 되돌리기용 원본 바이트, 설치 기록, 복구 중 임시 작업 기록 |
 | `mods\KR_AOS_Korean\` | DefiladeSE 가 있을 때만 넣는 모드 |
 
 경우에 따라 다음 파일도 생깁니다.
@@ -64,7 +64,7 @@ Steam 게임 Defilade 의 비공식 한글패치(만든 곳: KR-AOS)에서 **런
 | `kr-aos.win/games.json` | 창이 초기화될 때 조회합니다. 5분 이내의 메모리 캐시를 재사용할 수 있고, 조회에 실패하면 저장한 목록이나 동봉 목록을 사용합니다. 공개본에는 동봉 목록이 없습니다. 그래서 공개본은 조회에 성공해도 받은 목록을 쓰지 못하고, 저장한 목록이 없으면 이 칸이 비어 있습니다. | 다른 한글화 목록 |
 | 제보 중계 서버 | 배포판에서 제보를 [보내기] 했을 때 | 게임·패치 버전과 적은 글 보내기. 공개본에는 이 기능과 주소가 없음 |
 
-- 새 버전 확인과 받기는 위 주소 밖으로 넘어가면 멈춥니다. 다른 한글화 목록(`games.json`)은 마지막 주소가 https 인지만 보고, 어느 사이트로 넘어갔는지는 확인하지 않습니다(`launcher/launcher.py:584`).
+- 새 버전 확인과 받기는 위 주소 밖으로 넘어가면 멈춥니다. 다른 한글화 목록(`games.json`)은 마지막 주소가 https 인지만 보고, 어느 사이트로 넘어갔는지는 확인하지 않습니다(`launcher/launcher.py의 다른 한글화 목록 조회`).
 - 파이썬 소스로 켜도 새 버전 확인은 합니다. 런처를 바꾸는 업데이트는 배포한 exe 에서만 됩니다.
 - 홈페이지 같은 링크 단추는 기본 브라우저로 엽니다.
 
@@ -100,27 +100,25 @@ Steam 게임 Defilade 의 비공식 한글패치(만든 곳: KR-AOS)에서 **런
 
 | 동작 | 위치 |
 | --- | --- |
-| 게임 폴더의 DLL 을 바꿔 끼움 | `launcher/defilade_patch.py:1317` |
+| 게임 폴더의 DLL 을 바꿔 끼움 | `launcher/defilade_patch.py의 DLL 설치 처리` |
 | 그 DLL 이 이름을 바꾼 원래 DLL 을 불러옴 | `dll_proxy/src/kraos_proxy.cpp:95` |
-| 새 런처 exe 를 인터넷에서 받음 | `launcher_common/updater.py:711` |
-| 켜져 있는 런처를 새 exe 로 바꾸고 다시 켬 | `launcher_common/updater.py:983`, `launcher_common/updater.py:1118` |
-| 이전 런처가 꺼지기를 기다리려고 프로세스를 엶 | `launcher_common/updater.py:859` |
-| 교체 전, 준비를 거부하거나 제때 응답하지 않은 자식 프로세스의 종료를 시도함 | `launcher_common/updater.py:820` |
-| 교체 후 새 런처가 실행되지 않거나 시작을 알리기 전에 꺼지면 이전 런처 복구를 시도함. 살아 있으나 응답이 없으면 유예 시간까지 지켜보고 계속 실행 중이면 미확인으로 남김. | `launcher_common/updater.py:1118` |
-| 창이 닫히지 않고 멈추면 이전 런처가 스스로를 강제로 끝냄 | `launcher_common/updater.py:1605` |
-| 같은 게임에 두 번 설치하지 않도록 Windows 잠금(뮤텍스)을 만듦 | `launcher/defilade_patch.py:573` |
-| `tasklist` 로 게임이 켜져 있는지 확인 | `launcher/defilade_patch.py:698` |
-| 레지스트리와 Steam 폴더 목록에서 게임 위치를 찾음 | `launcher/defilade_patch.py:606` |
-| exe 하나로 묶여 있어 켤 때 임시 폴더에 풀림 | `launcher/build.py:234` |
+| 새 런처 exe 를 인터넷에서 받음 | `launcher_common/updater.py의 download_update` |
+| 켜져 있는 런처를 새 exe 로 바꾸고 다시 켬 | `launcher_common/updater.py의 finish_update`, `launcher_common/updater.py의 _relaunch_and_confirm` |
+| 이전 런처가 꺼지기를 기다리려고 프로세스를 엶 | `launcher_common/updater.py의 _ParentWaiter` |
+| 교체 전, 준비를 거부하거나 제때 응답하지 않은 자식 프로세스의 종료를 시도함 | `launcher_common/updater.py의 _kill` |
+| 교체 후 새 런처가 실행되지 않거나 시작을 알리기 전에 꺼지면 이전 런처 복구를 시도함. 살아 있으나 응답이 없으면 유예 시간까지 지켜보고 계속 실행 중이면 미확인으로 남김. | `launcher_common/updater.py의 _relaunch_and_confirm` |
+| 창이 닫히지 않고 멈추면 이전 런처가 스스로를 강제로 끝냄 | `launcher_common/updater.py의 SelfUpdater._apply` |
+| 같은 게임에 두 번 설치하지 않도록 Windows 잠금(뮤텍스)을 만듦 | `launcher/defilade_patch.py의 _operation_lock` |
+| `tasklist` 로 게임이 켜져 있는지 확인 | `launcher/defilade_patch.py의 game_running` |
+| 레지스트리와 Steam 폴더 목록에서 게임 위치를 찾음 | `launcher/defilade_patch.py의 steam_manifests` |
+| exe 하나로 묶여 있어 켤 때 임시 폴더에 풀림 | `launcher/build.py의 main` |
 | 정품 확인: 실행 중인 프로그램 조회, 파일 서명 확인, 런처를 한 번 더 실행, PowerShell 실행, 이 PC 의 Steam 기록 읽기, Steam 에 게임 소유 묻기 | 공개하지 않음 |
 
-## 알고 있는 부족한 점, 다음 판에서 고침
+## v1.5.18에서 고친 런처 동작
 
-공개한 소스는 실제 런처와 같게 두려고 아래 부분을 고치지 않고 그대로 실었습니다.
-
-1. 새 런처는 받은 파일을 확인합니다. 일반 업데이트는 이전 런처가 자기 경로와 프로세스 번호를 넘깁니다. 교체 단계는 대상 파일이 그 프로세스의 실행 파일과 같은지 확인하지 않습니다(`launcher_common/updater.py:1020`).
-2. 복구 전에 백업 조각의 해시를 확인합니다. 모든 조각의 위치·길이와 겹침은 쓰기 전에 한꺼번에 검사하지 않습니다. 게임 파일에 직접 쓴 뒤 전체 SHA-256을 확인하므로, 쓰기 도중 오류가 나거나 최종 해시가 다르면 파일이 일부 바뀐 상태로 남을 수 있습니다. 이때는 Steam의 게임 파일 무결성 검사를 이용하세요(`launcher/defilade_patch.py:1713`).
-3. 설치 준비와 빌드 감사의 일부 읽기 경로에는 설치 단계에서 쓰는 폴더 경계 확인이 빠져 있습니다. 빌드 감사의 일부 검사는 `assert`라 Python 최적화 모드에서 생략됩니다(`launcher/defilade_patch.py:384`, `launcher/build.py:86`).
+- 이전 런처가 아직 실행 중이면 교체 대상 경로를 그 프로세스의 이미지 경로와 대조합니다. 인계 기록이 있으면 경로, 프로세스 번호, 크기, SHA-256도 대조합니다. 인계 기록 없이 넘어오는 예전 방식에서는 런처 파일 안의 제품 정보를 확인합니다.
+- 되돌리기는 복구 범위와 겹침을 검사한 뒤 원본 전체 해시를 미리 확인합니다. 쓰기 전에 바뀔 바이트와 작업 기록을 저장합니다. 작업이 중단되어 기록이 남으면 [원래대로 되돌리기]를 다시 눌러 복구를 이어갈 수 있습니다.
+- 설치 준비와 빌드 감사는 설치 자료 안의 경로가 지정 폴더를 벗어나는지 확인합니다. 빌드 감사의 검사는 최적화 모드에서도 동작합니다.
 
 ## 뺀 것과 이유
 
@@ -145,7 +143,7 @@ Steam 게임 Defilade 의 비공식 한글패치(만든 곳: KR-AOS)에서 **런
 - `launcher_common/`: 런처 업데이트와 명령줄 기능
 - `dll_proxy/`: 한글용 DLL 소스와 빌드 파일
 
-시험은 저장소 맨 위에서 시작합니다(Windows, Python 3.11). 모의 서버와 임시 폴더를 사용하며, 일부 항목은 Python 자식 프로세스를 실행합니다.
+시험은 저장소 맨 위에서 시작합니다(Windows, Python 3.11). 이전 런처를 가짜 프로세스 번호나 가짜 파일로 대신하는 일부 업데이트 시험은 v1.5.18의 교체 대상 검사에서 실패합니다. 모의 서버와 임시 폴더를 사용하며, 일부 항목은 Python 자식 프로세스를 실행합니다.
 
 ```
 py -3 -m unittest launcher_common/tests/test_cli.py launcher_common/tests/test_updater.py launcher_common/tests/test_update_flow.py launcher_common/tests/test_first_transition.py launcher_common/tests/test_review_fixes.py

@@ -85,34 +85,39 @@ def check_version_stamp(release):
 
 def audit_payload(payload):
     import defilade_patch as D
-    manifest = json.loads((payload / 'manifest.json').read_text(encoding='utf-8'))
+    def require(condition, detail):
+        if not condition:
+            raise ValueError(f'설치 자료 감사 실패: {detail}')
+
+    manifest = json.loads(D._safe(payload, 'manifest.json').read_text(encoding='utf-8'))
     want = ('Defilade', int(D.APP_ID), D.EXE_NAME, RELEASE['game_version'], RELEASE['steam_build'], RELEASE.get('payload_version', VERSION))
     got = tuple(manifest.get(k) for k in ('game', 'steam_appid', 'exe', 'game_version', 'steam_build', 'patch_version'))
-    assert got == want, ('manifest 머리 값이 다름', got, want)
-    assert (D.GAME_VERSION, D.STEAM_BUILD) == (RELEASE['game_version'], RELEASE['steam_build'])
-    assert list(RELEASE.get('supported_builds', [RELEASE['steam_build']])) == list(D.SUPPORTED_BUILDS) == list(manifest['builds']), '지원 빌드 목록이 다름'
+    require(got == want, ('manifest 머리 값이 다름', got, want))
+    require((D.GAME_VERSION, D.STEAM_BUILD) == (RELEASE['game_version'], RELEASE['steam_build']), "(D.GAME_VERSION, D.STEAM_BUILD) == (RELEASE['game_version'], RELEASE['steam_build'])")
+    require(list(RELEASE.get('supported_builds', [RELEASE['steam_build']])) == list(D.SUPPORTED_BUILDS) == list(manifest['builds']), '지원 빌드 목록이 다름')
     for build, b in manifest['builds'].items():
         spec = D.BUILDS[build]
-        assert (b['pck_sha256'], b['pck_size'], b['exe_sha256'], b['game_version']) == (spec['pck_sha'], spec['pck_size'], spec['exe_sha'], spec['game_version']), build
+        require((b['pck_sha256'], b['pck_size'], b['exe_sha256'], b['game_version']) == (spec['pck_sha'], spec['pck_size'], spec['exe_sha'], spec['game_version']), build)
     actual = {p.relative_to(payload).as_posix() for p in payload.rglob('*') if p.is_file()}
-    assert actual == PAYLOAD_FILES, ('예상하지 못한 payload 파일', sorted(actual ^ PAYLOAD_FILES))
+    require(actual == PAYLOAD_FILES, ('예상하지 못한 payload 파일', sorted(actual ^ PAYLOAD_FILES)))
     for item in manifest['files']:
-        f = payload / item['src']
-        assert f.stat().st_size == item['size'] and sha(f) == item['sha256'], item['src']
+        f = D._safe(payload, item['src'])
+        require(f.stat().st_size == item['size'] and sha(f) == item['sha256'], item['src'])
     ko = json.loads((payload / 'ko.json').read_text(encoding='utf-8'))
-    assert len(ko['messages']) == manifest['translation_lines'] >= manifest.get('table_lines', 0) > 6000
+    require(len(ko['messages']) == manifest['translation_lines'] >= manifest.get('table_lines', 0) > 6000, "len(ko['messages']) == manifest['translation_lines'] >= manifest.get('table_lines', 0) > 6000")
     net = manifest.get('net') or {}
-    assert net.get('version') == manifest['patch_version'], '업데이트 안전망 항목이 없거나 판이 다름'
+    require(net.get('version') == manifest['patch_version'], '업데이트 안전망 항목이 없거나 판이 다름')
     for key in ('dll', 'overlay'):
-        f = payload / net[key]['src']
-        assert f.stat().st_size == net[key]['size'] and sha(f) == net[key]['sha256'], key
-    assert net['dll']['sha256'] not in D.sentry_origs(), '안전망 DLL 이 게임 원래 파일과 같음'
-    assert net['sentry_sha256'] == {b: D.BUILDS[b]['sentry_sha'] for b in manifest['builds']}, '원래 Sentry 확인값이 판별표와 다름'
-    assert set(net['exe_sha256']) == {D.BUILDS[b]['exe_sha'] for b in manifest['builds']}
-    # [공개하지 않음] 덧씌움 줄 수가 번역 표와 같은지 확인(덧씌움을 만드는 도구가 필요)
-    assert [i['path'] for i in manifest['mod']] == [f'{D.MOD_DIR}/{n}' for n in D.MOD_FILES], 'DefiladeSE 용 모드 항목이 없거나 다름'
+        f = D._safe(payload, net[key]['src'])
+        require(f.stat().st_size == net[key]['size'] and sha(f) == net[key]['sha256'], key)
+    require(net['dll']['sha256'] not in D.sentry_origs(), '안전망 DLL 이 게임 원래 파일과 같음')
+    require(net['sentry_sha256'] == {b: D.BUILDS[b]['sentry_sha'] for b in manifest['builds']}, '원래 Sentry 확인값이 판별표와 다름')
+    require(set(net['exe_sha256']) == {D.BUILDS[b]['exe_sha'] for b in manifest['builds']}, "set(net['exe_sha256']) == {D.BUILDS[b]['exe_sha'] for b in manifest['builds']}")
+    # [공개하지 않음] 덧씌움 줄 수를 번역 표와 대조하는 검사
+    require([i['path'] for i in manifest['mod']] == [f'{D.MOD_DIR}/{n}' for n in D.MOD_FILES], 'DefiladeSE 용 모드 항목이 없거나 다름')
     for i in manifest['mod']:
-        assert (payload / i['src']).stat().st_size == i['size'] and sha(payload / i['src']) == i['sha256'], i['src']
+        f = D._safe(payload, i['src'])
+        require(f.stat().st_size == i['size'] and sha(f) == i['sha256'], i['src'])
     total = sum((payload / n).stat().st_size for n in PAYLOAD_FILES)
     print(f'설치 자료 감사 통과: 번역 {len(ko["messages"])}줄 · 글꼴 · OFL · 업데이트 안전망(대리 DLL·덧씌움 {net["overlay"]["lines"]}줄) · 지원 빌드 {"·".join(manifest["builds"])} ({total / 1e6:.1f}MB)', flush=True)
     return manifest, total
