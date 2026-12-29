@@ -1,0 +1,25 @@
+#!/usr/bin/env python
+import os
+
+env = SConscript("../godot-cpp/SConstruct")
+env.Append(CPPPATH=["src/"])
+
+output_dir = "bin/product"
+exports = File("src/sentry_exports.def")
+export_exp = File(output_dir + "/sentry_exports.exp")
+export_lib = File(output_dir + "/sentry_exports.lib")
+env.Command([export_exp, export_lib], exports,
+            '$AR /NOLOGO /MACHINE:X64 /DEF:"${SOURCE.abspath}" /OUT:"${TARGETS[1].abspath}"')
+proxy_env = env.Clone()
+proxy_env.Append(SHLINKFLAGS=['"' + export_exp.abspath + '"'])
+# Our own file handles C++ failures (out of memory); godot-cpp is built without exceptions.
+own_env = env.Clone()
+own_env["CPPDEFINES"] = [d for d in own_env["CPPDEFINES"] if "_HAS_EXCEPTIONS" not in str(d)]
+own_env.Append(CXXFLAGS=["/EHsc"])
+if os.environ.get("KRAOS_NO_LANGUAGE") == "1":   # v1.5.13 language choice off
+    own_env.Append(CPPDEFINES=["KRAOS_NO_LANGUAGE"])
+obj = own_env.SharedObject(output_dir + "/kraos_proxy", "src/kraos_proxy.cpp")
+library = proxy_env.SharedLibrary(output_dir + "/libsentry.windows.release.x86_64.dll", source=obj)
+env.Depends(library, export_exp)
+env.NoCache(library)
+Default(library)

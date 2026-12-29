@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>AOS Translation Launcher</title>
+<style>
+:root{
+  --ink:#eef1ec; --ink2:#c9d0c8; --muted:#9aa39a; --line:rgba(255,255,255,.13);
+  --panel:rgba(18,21,20,.90); --panel2:rgba(14,17,16,.93);
+  --green:#6fd06a; --green-d:#2c5a35; --yellow:#e8c25a; --red:#ef7d6b;
+  --sans:"Malgun Gothic","맑은 고딕","Noto Sans CJK KR","Apple SD Gothic Neo",sans-serif;
+  --serif:"Noto Serif CJK KR","Noto Serif KR","Batang","바탕",serif;
+  --latin:Georgia,"Times New Roman",serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0d100e;overflow:hidden;font-family:var(--sans);color:var(--ink);
+  -webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+[hidden]{display:none!important}
+#stage{position:absolute;left:0;top:0;width:1536px;height:976px;transform-origin:0 0;overflow:hidden;background:#111412}
+
+/* ---- 좌측 메뉴 */
+#side{position:absolute;left:0;top:0;width:192px;height:976px;
+  background:linear-gradient(180deg,#171b19 0%,#121614 60%,#101311 100%);border-right:1px solid rgba(255,255,255,.06)}
+.nav{position:absolute;left:0;width:192px;height:78px;display:flex;align-items:center;gap:20px;padding-left:28px;
+  font-size:21px;color:#e6e9e4;transition:background .15s}
+.nav svg{width:32px;height:32px;fill:#e9ece7;flex:none}
+.nav:hover{background:rgba(255,255,255,.04)}
+.nav.on{background:linear-gradient(90deg,rgba(62,92,64,.55),rgba(40,58,42,.35) 70%,rgba(40,58,42,.15));
+  box-shadow:inset 4px 0 0 #8fbf86}
+#side .motto{position:absolute;left:28px;top:772px;font:italic 19px/25px var(--latin);color:#b7bdb3}
+#side .leaf{position:absolute;left:48px;top:600px;width:110px;opacity:.06}
+
+/* ---- 그림 영역 */
+#hero{position:absolute;left:192px;top:0;width:1344px;height:876px;background:#1b211e/* [뺌] 배경 그림: 출처 기록이 없음 */}
+.abs{position:absolute}
+
+/* ---- 하단 바 */
+#foot{position:absolute;left:192px;top:876px;width:1344px;height:100px;background:linear-gradient(180deg,#171b19,#121514);
+  border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;padding:0 46px 0 28px}
+#foot .dot{width:14px;height:14px;border-radius:50%;background:var(--green);margin-right:16px;flex:none;box-shadow:0 0 8px rgba(111,208,106,.5)}
+#foot .dot.busy{background:var(--yellow);box-shadow:0 0 8px rgba(232,194,90,.5);animation:pulse 1s infinite alternate}
+#foot .dot.bad{background:var(--red);box-shadow:none}
+@keyframes pulse{to{opacity:.35}}
+#footMsg{font-size:17px;color:#d4d9d2;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:20px}
+.flink{display:flex;align-items:center;gap:10px;font-size:17px;color:#dfe3dc;margin-left:34px}
+.flink svg{width:24px;height:24px;fill:#dfe3dc}
+.flink:hover,.flink:hover svg{color:#fff;fill:#fff}
+.fsep{width:1px;height:22px;background:#6b716a;margin-left:34px}
+
+#gameTitle{position:absolute;left:771px;top:146px;transform:translateX(-50%);text-align:center;font:600 22px/1.2 Georgia,"Times New Roman",serif;
+  color:#33281c;letter-spacing:.4px;text-shadow:0 0 10px rgba(245,238,224,.95),0 0 3px rgba(245,238,224,.9);white-space:nowrap;pointer-events:none}
+/* ---- 홈: 버튼 */
+#btnInstall{left:220px;top:570px;width:488px;height:110px;border-radius:6px;border:1px solid rgba(132,196,124,.62);
+  background:linear-gradient(120deg,#285432,#1a3822 60%,#162e1d);
+  display:flex;align-items:center;padding-left:46px;text-align:left;overflow:hidden;
+  box-shadow:0 8px 24px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+#btnInstall:hover{filter:brightness(1.12)}
+#btnInstall .ico{width:44px;height:44px;fill:#f2f2ee;margin-right:38px;flex:none}
+#btnInstall .t{font-size:31px;font-weight:700;letter-spacing:.5px}
+#btnInstall .s{font-size:15px;line-height:1.3;color:#d5dfd3;margin-top:6px;max-width:362px;overflow:hidden;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#btnInstall .bar{position:absolute;left:0;bottom:0;height:5px;width:0;background:linear-gradient(90deg,#8fe08a,#d8f5b8);transition:width .4s}
+#btnInstall[disabled]{cursor:default}
+#btnPath{left:724px;top:570px;width:288px;height:110px;border-radius:6px;border:1px solid rgba(255,255,255,.13);
+  background:linear-gradient(135deg,#1a1e1e,#101313);display:flex;align-items:center;padding-left:28px;text-align:left;
+  box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#btnPath:hover{background:linear-gradient(135deg,rgba(36,42,41,.96),rgba(22,26,26,.96))}
+#btnPath .ico{width:40px;height:40px;fill:none;stroke:#eceee9;stroke-width:1.8;margin-right:20px;flex:none}
+#btnPath .t{font-size:20px;white-space:nowrap}
+#btnPath .s{font-size:14px;color:#b9bfb7;margin-top:8px;white-space:nowrap;letter-spacing:-.2px}
+#btnPath[disabled],#btnInstall[disabled]{opacity:1;cursor:default}
+#btnPath[disabled]>*,#btnInstall[disabled]>svg,#btnInstall[disabled] .t{opacity:.6}
+
+#pubNote{position:absolute;left:222px;top:392px;width:790px;padding:18px 24px;border-radius:6px;border:1px solid rgba(230,190,90,.55);
+  background:rgba(40,34,18,.92);color:#f3ead0;font-size:18px;line-height:1.6}
+
+/* ---- 홈: 상태 카드 */
+#card{left:220px;top:696px;width:792px;height:142px;border-radius:8px;border:1px solid var(--line);
+  background:linear-gradient(135deg,#151918,#0f1211);box-shadow:0 8px 24px rgba(0,0,0,.3)}
+#card .layers{position:absolute;left:28px;top:44px;width:42px;height:42px;fill:none;stroke:#eceee9;stroke-width:1.7}
+#card .h{position:absolute;left:96px;top:33px;font-size:20px}
+#card .st{position:absolute;left:96px;top:70px;display:flex;align-items:flex-start;gap:10px;font-size:16px;line-height:1.35;color:var(--green);width:342px;letter-spacing:-.3px}
+#card .st span:last-child{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding-top:2px}
+#card .st svg{width:26px;height:26px;flex:none}
+#card .st.warn{color:var(--yellow)} #card .st.bad{color:var(--red)} #card .st.off{color:#cfd4cd}
+#card .div{position:absolute;left:446px;top:30px;height:84px;border-left:1px dashed rgba(255,255,255,.22)}
+#card .kv{position:absolute;left:492px;top:24px;display:grid;grid-template-columns:94px auto;row-gap:12px;font-size:17px}
+#card .kv .k{color:#c3c9c1} #card .kv .v{color:#f1f3ef;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}   /* 값은 한 줄, 넘치면 말줄임 */
+/* (v1.5.11) 준비·상태 확인 오류: 오른쪽 값 대신 이유를 넓게, 단추 두 개 */
+#cardErr{display:none}
+#card.err .kv,#card.err .div{display:none}
+#card.err .layers{top:50px} #card.err .h{top:12px;font-size:17px;color:#c3c9c1}
+#card.err .st{top:38px;width:482px;font-size:14.5px;line-height:1.3;word-break:keep-all;overflow-wrap:anywhere}
+#card.err .st span:last-child{-webkit-line-clamp:5;padding-top:3px;-webkit-user-select:text;user-select:text}
+#card.err #cardErr{position:absolute;right:22px;top:24px;display:grid;gap:10px;width:164px}
+#cardErr .btn{padding:0;height:42px}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:#eceee9;animation:sp 0.9s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* ---- 홈: 공지사항 */
+#notice{left:1049px;top:217px;width:453px;height:620px;border-radius:8px;border:1px solid var(--line);
+  background:linear-gradient(180deg,#1a1c1c,#111313);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+#notice .hd{position:absolute;left:22px;right:22px;top:22px;height:48px;display:flex;align-items:center;justify-content:space-between;
+  border-bottom:1px solid rgba(255,255,255,.14);padding-bottom:6px}
+#notice .hd b{font-size:24px;font-weight:600}
+#notice .more{font-size:16px;color:#dfe3dc}
+#notice .more:hover{color:#fff}
+#nlist{position:absolute;left:22px;right:22px;top:76px;height:202px;overflow:hidden}
+.nrow{display:flex;gap:20px;height:47px;align-items:center;border-bottom:1px solid rgba(255,255,255,.07);font-size:17px;cursor:pointer;width:100%;text-align:left}
+.nrow:hover .tt{color:#fff;text-decoration:underline}
+.nrow .dt{color:#a3aaa2;flex:none} .nrow .tt{color:#eef0ec;line-height:1.2;overflow-wrap:anywhere}
+#notice img{position:absolute;left:22px;top:293px;width:412px;height:308px;border-radius:6px;border:1px solid rgba(255,255,255,.18)}
+.note.hl{border-color:rgba(143,191,134,.8);box-shadow:0 0 0 2px rgba(143,191,134,.25)}
+table.gt{width:100%;border-collapse:collapse;font-size:15.5px}
+table.gt th{text-align:left;color:#aab2a9;font-weight:400;padding:0 10px 10px;border-bottom:1px solid var(--line)}
+table.gt td{padding:11px 10px;border-bottom:1px solid rgba(255,255,255,.06);color:#e6e9e4}
+table.gt tr.click{cursor:pointer} table.gt tr.click:hover td{background:rgba(255,255,255,.04)}
+table.gt .en{color:#8f978e;font-size:13px}
+table.gt td.ok{color:var(--green)} table.gt td.warn{color:var(--yellow)}
+
+/* ---- 다른 메뉴 화면 */
+.page{position:absolute;left:192px;top:0;width:1344px;height:876px;display:none;
+  background:linear-gradient(180deg,rgba(10,13,11,.80),rgba(10,13,11,.92));backdrop-filter:blur(7px);padding:44px 56px;overflow:auto}
+.page.show{display:block}
+.page h1{font:600 34px/1.2 var(--serif);margin:0 0 6px;letter-spacing:1px}
+.page .sub{color:var(--muted);font-size:16px;margin-bottom:26px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:24px 28px;margin-bottom:20px}
+.box h2{font-size:20px;font-weight:600;margin:0 0 14px}
+.grid2{display:grid;grid-template-columns:200px 1fr;row-gap:12px;font-size:17px}
+.grid2 .k{color:#aab2a9} .grid2 .v{color:#f0f2ee;word-break:break-all}
+.ok{color:var(--green)} .warn{color:var(--yellow)} .bad{color:var(--red)}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+.btn{height:46px;padding:0 22px;border-radius:6px;border:1px solid rgba(255,255,255,.16);background:rgba(34,40,38,.95);font-size:16px}
+.btn:hover{background:rgba(48,56,53,.98)}
+.btn.pri{background:linear-gradient(120deg,#2f6a3b,#204a2a);border-color:rgba(132,196,124,.6);font-weight:600}
+.btn.pri:hover{filter:brightness(1.12)}
+.btn[disabled]{opacity:.45;cursor:default;filter:none}
+.prog{height:10px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden;margin:18px 0 10px}
+.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#5fbf5a,#c9efa9);transition:width .4s}
+#logBox{height:190px;overflow:auto;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08);border-radius:6px;padding:12px 14px;
+  font:14px/1.6 Consolas,"D2Coding",var(--sans);color:#cdd3cb;white-space:pre-wrap;-webkit-user-select:text;user-select:text}
+.note{margin-bottom:16px}
+.note .meta{display:flex;gap:14px;align-items:baseline;margin-bottom:10px}
+.note .meta .dt{color:#a3aaa2;font-size:16px} .note .meta .vv{font-size:13px;color:#9fd29a;border:1px solid rgba(159,210,154,.45);border-radius:10px;padding:1px 9px}
+.note .meta b{font-size:20px;font-weight:600}
+.note ul{margin:0;padding-left:22px;color:#d6dbd4;font-size:16px;line-height:1.75}
+.note.hl{border-color:rgba(143,191,134,.8);box-shadow:0 0 0 2px rgba(143,191,134,.25)}
+.about{display:flex;gap:34px;align-items:center}
+.about img{width:170px;border-radius:8px;border:1px solid rgba(255,255,255,.15)}
+.about .nm{font:600 30px var(--serif)} .about .en{font:14px var(--latin);letter-spacing:3px;color:#b8beb5;margin:6px 0 14px}
+.small{font-size:15px;color:#b7beb5;line-height:1.75}
+.small b{color:#e9ece7}
+ol.help{margin:0;padding-left:22px;font-size:16px;line-height:1.9;color:#d8ddd6}
+
+/* ---- 대화상자 */
+#modal{position:absolute;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50}
+#modal.show{display:flex}
+#modal .mb{width:620px;background:#181c1a;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:30px 34px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#modal h3{margin:0 0 14px;font-size:22px}
+#modal p{margin:0 0 24px;font-size:17px;line-height:1.75;color:#d7dcd5;white-space:pre-wrap}
+#modal .btns{justify-content:flex-end}
+#catalogPanel{position:absolute;left:22px;right:22px;top:293px;height:305px;border:1px solid var(--line);border-radius:6px;background:rgba(0,0,0,.18);padding:12px 14px}
+.catalogHead{display:flex;align-items:center;justify-content:space-between;font-size:16px;margin-bottom:8px}
+#catalogSource{font-size:12px;color:var(--muted)}
+#catalogList{height:239px;overflow:auto;overscroll-behavior:contain}
+.catalogRow{display:flex;width:100%;justify-content:space-between;gap:12px;padding:7px 3px;border-bottom:1px solid rgba(255,255,255,.07);text-align:left;font-size:14px}
+.catalogRow:hover{background:rgba(255,255,255,.04)}
+.catalogRow small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.catalogRow .cv{flex:none;color:var(--green);font-size:12px;padding-top:3px}
+#catalogPanel p{font-size:11px;color:var(--muted);margin:6px 0 0}
+.fileDetails{grid-column:1/-1;font-size:14px;margin-top:4px}.fileDetails summary{color:var(--muted);cursor:pointer}
+.fileRow{display:grid;grid-template-columns:1fr auto;gap:15px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+.mono{font:12.5px/1.5 Consolas,"D2Coding",monospace;color:#cdd3cb;-webkit-user-select:text;user-select:text}
+/* ---- 런처 자기 업데이트 배너 (새 버전이 있을 때만 화면 위쪽에 나옴) */
+#updBar{position:absolute;left:192px;top:0;width:1344px;height:44px;z-index:45;display:flex;align-items:center;gap:14px;padding:0 28px;
+  background:linear-gradient(90deg,rgba(40,84,50,.97),rgba(26,56,34,.97));border-bottom:1px solid rgba(132,196,124,.55);font-size:16px;color:var(--ink)}
+#updBar.bad{background:linear-gradient(90deg,rgba(92,40,32,.97),rgba(60,28,22,.97));border-bottom-color:rgba(239,125,107,.6)}
+#updBar .msg{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#updBar .btn{height:30px;padding:0 16px;font-size:15px}
+#updBar .bar{position:absolute;left:0;bottom:0;height:3px;width:0;background:linear-gradient(90deg,#8fe08a,#d8f5b8);transition:width .3s}
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- 런처 자기 업데이트 배너 -->
+  <div id="updBar" hidden><span class="msg" id="updMsg"></span><button class="btn pri" id="updBtn"></button><button class="btn" id="updCancel" hidden>취소</button><span class="bar" id="updProg"></span></div>
+
+  <!-- 좌측 메뉴 -->
+  <nav id="side">
+    <button class="nav on" data-page="home" style="top:24px">
+      <svg viewBox="0 0 24 24"><path d="M12 3 2 11.5h2.8V21h5.7v-6h3v6h5.7v-9.5H22z"/></svg>홈</button>
+    <button class="nav" data-page="patch" style="top:112px">
+      <svg viewBox="0 0 24 24"><path d="M20.5 11H19V7a2 2 0 0 0-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4a2 2 0 0 0-2 2v3.8h1.5a2.7 2.7 0 0 1 0 5.4H2V20a2 2 0 0 0 2 2h3.8v-1.5a2.7 2.7 0 0 1 5.4 0V22H17a2 2 0 0 0 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z"/></svg>한글패치</button>
+    <button class="nav" data-page="notes" style="top:195px">
+      <svg viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 4v2h10V7zm0 4v2h10v-2zm0 4v2h7v-2z"/></svg>패치 노트</button>
+    <button class="nav" data-page="settings" style="top:278px">
+      <svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>설정</button>
+    <button class="nav" data-page="about" style="top:361px">
+      <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1.3 15h-2.6v-6.5h2.6zM12 8.7a1.6 1.6 0 1 1 0-3.2 1.6 1.6 0 0 1 0 3.2z"/></svg>정보</button>
+    <svg class="leaf" viewBox="0 0 100 120"><path fill="#cfe3c4" d="M88 6C40 10 10 40 14 84l-8 30 6 2 8-28c40 2 70-30 68-82zM24 82C34 56 52 38 76 24 56 42 40 60 24 82z"/></svg>
+    <div class="motto">Play<br>More Stories<br>in Your Language</div>
+  </nav>
+
+  <!-- 그림(시안 배경) -->
+  <div id="hero"></div>
+
+  <!-- 홈 -->
+  <div id="home">
+    <div id="gameTitle">Defilade</div>
+    <div id="pubNote"><b>공개 소스입니다. 이 화면에서는 한글패치를 설치할 수 없습니다.</b><br>설치 자료와 정품 확인이 들어 있지 않습니다. 설치하려면 배포한 런처를 써 주세요.</div>
+    <button id="btnInstall" class="abs">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4 3.3 3.3zM4 18h16v2H4z"/></svg>
+      <span><div class="t" id="installTitle">패치 설치하기</div><div class="s" id="installSub">게임 원본을 확인·백업하고 한글패치를 적용합니다</div></span>
+      <span class="bar" id="installBar"></span>
+    </button>
+    <button id="btnPath" class="abs" title="">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12.5" cy="13" r="2.6"/><path d="m14.5 15 2 2"/></svg>
+      <span><div class="t">패치 상태 확인하기</div><div class="s">설치 상태를 다시 확인합니다</div></span>
+    </button>
+    <!-- [뺌] 제보하기 단추와 제보 창 -->
+    <div id="card" class="abs">
+      <svg class="layers" viewBox="0 0 24 24"><path d="M12 3 3 7.5l9 4.5 9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg>
+      <div class="h">디필레이드 (Defilade) 한글패치 상태</div>
+      <div class="st off" id="stLine"><span class="spin"></span><span>준비 중…</span></div>
+      <div class="div"></div>
+      <div class="kv">
+        <span class="k">패치 버전</span><span class="v" id="kvVer">-</span>
+        <span class="k">게임 버전</span><span class="v" id="kvGame">-</span>
+        <span class="k" id="kvInstK">설치 상태</span><span class="v" id="kvInst">-</span>
+      </div>
+      <div id="cardErr"><button class="btn pri" id="errRetry">다시 확인</button><button class="btn" id="errCopy">오류 내용 복사</button></div>
+    </div>
+    <div id="notice" class="abs">
+      <div class="hd"><b>패치 내용</b><button class="more" data-go="notes">더보기 ›</button></div>
+      <div id="nlist"></div>
+      <div id="catalogPanel"><div class="catalogHead"><b>다른 AOS 한글화</b><span id="catalogSource">목록 확인 중…</span></div><div id="catalogList"></div><p>이 런처는 Defilade만 설치합니다.</p></div>
+    </div>
+  </div>
+
+  <!-- 한글패치 -->
+  <section class="page" id="pg-patch">
+    <h1>한글패치</h1>
+    <div class="sub" id="pGameTitle"></div>
+    <div class="box small"><b>공개 소스에서는 설치와 정품 확인이 되지 않습니다.</b> 아래 단추와 안내는 배포한 런처의 화면을 보여 주는 것입니다.</div>
+    <div class="box">
+      <h2>설치 상태</h2>
+      <div class="grid2">
+        <span class="k">게임 폴더</span><span class="v" id="pPath">-</span>
+        <span class="k">Steam 설치 확인</span><span class="v" id="pGenuine">-</span>
+        <span class="k">Steam 정품 확인</span><span class="v" id="pOwner">공개 소스에는 정품 확인이 없습니다 (배포한 런처는 설치할 때 확인합니다)</span>
+        <span class="k">상태</span><span class="v" id="pState">-</span>
+        <span class="k">게임 버전 (파일)</span><span class="v" id="pVersion">-</span>
+        <span class="k">원본 백업</span><span class="v" id="pBackup">-</span>
+        <details class="fileDetails"><summary>파일 확인값 (SHA-256)</summary><div id="pFiles"></div>
+          <div class="fileRow"><span>현재 Defilade.pck</span><span class="mono" id="pShaNow">-</span></div>
+          <div class="fileRow"><span>지원 원본</span><span class="mono" id="pShaOrig">-</span></div>
+          <div class="fileRow"><span>한글패치 적용 결과</span><span class="mono" id="pShaKo">-</span></div></details>
+      </div>
+    </div>
+    <div class="box">
+      <h2>작업</h2>
+      <div class="btns">
+        <button class="btn pri" id="pInstall">패치 설치하기</button>
+        <button class="btn" id="pRestore">원래대로 되돌리기</button>
+        <button class="btn" id="pRefresh">패치 상태 확인하기</button>
+        <button class="btn" id="pVerify">정품 확인하기</button>
+      </div>
+      <div class="prog"><i id="pBar"></i></div>
+      <div id="logBox">이 공개 소스에서는 한글패치를 설치할 수 없습니다. 설치하려면 홈페이지에서 배포한 런처를 받아 주세요.</div>
+    </div>
+  </section>
+
+  <!-- 패치 노트 -->
+  <section class="page" id="pg-notes">
+    <h1>패치 노트</h1>
+    <div class="sub">Defilade 한글패치의 변경 내용과 공지입니다. 최신 소식이 위에 있습니다.</div>
+    <div id="notesList"></div>
+  </section>
+
+  <!-- 설정 -->
+  <section class="page" id="pg-settings">
+    <h1>설정</h1>
+    <div class="sub">게임 폴더와 백업, 기록 파일을 관리합니다.</div>
+    <div class="box">
+      <h2>게임 폴더</h2>
+      <div class="grid2" style="margin-bottom:18px"><span class="k">현재 경로</span><span class="v" id="sPath">-</span></div>
+      <div class="btns">
+        <button class="btn pri" id="sAuto">Steam에서 찾기</button>
+        <button class="btn" id="sBrowse">직접 고르기</button>
+        <button class="btn" id="sOpenGame">게임 폴더 열기</button>
+      </div>
+    </div>
+    <div class="box">
+      <h2>백업과 기록</h2>
+      <p class="small" style="margin:0 0 16px">설치할 때 확인된 원본을 게임 폴더 안 <b id="sBackupName"></b> 폴더에 보관합니다. 한글패치를 쓰는 동안에는 지우지 마세요.<br>기록 파일에는 이 PC 의 폴더 경로가 들어갈 수 있습니다. 남에게 보내기 전에 확인해 주세요.</p>
+      <div class="btns">
+        <button class="btn" id="sOpenBackup">백업 폴더 열기</button>
+        <button class="btn" id="sOpenLog">기록 파일 열기</button>
+      </div>
+    </div>
+    <div class="box"><h2>화면 번역 (새 방식)</h2><p class="small">Defilade에는 해당 기능이 없습니다.</p><div class="grid2"><span class="k">지금 상태</span><span class="v" id="sScreen2">해당 없음</span></div><div class="btns"><button class="btn" id="sScreen2Toggle" disabled>해당 없음</button></div></div><div class="box"><h2>영어 남음 기록</h2><p class="small">Defilade에는 해당 기능이 없습니다.</p><div class="grid2"><span class="k">지금 상태</span><span class="v" id="sMiss">해당 없음</span></div><div class="btns"><button class="btn" id="sMissToggle" disabled>해당 없음</button><button class="btn" id="sMissOpen" disabled>해당 없음</button><button class="btn" id="sMissClear" disabled>해당 없음</button></div></div>
+    <div class="box">
+      <h2>원본 백업 등록</h2>
+      <p class="small" style="margin:0 0 16px">Defilade 런처는 설치할 때 바뀌는 부분(약 2.3MB)의 원본만 게임 폴더 안 백업 폴더에 보관하므로, 원본 파일을 따로 등록할 필요가 없습니다.<br>
+        백업이 없거나 되돌리기가 안 되면 Steam의 게임 파일 무결성 검사로 원본을 되살리세요.</p>
+      <div class="btns"><button class="btn" id="sImport" disabled>해당 없음</button></div>
+    </div>
+  </section>
+
+  <!-- 정보 -->
+  <section class="page" id="pg-about">
+    <h1>정보</h1>
+    <div class="sub">AOS Translation Launcher</div>
+    <div class="box about">
+      <!-- [뺌] 로고 그림: 출처 기록이 없음 -->
+      <div>
+        <div class="nm">한글패치 런처</div>
+        <div class="en">KOREAN LOCALIZATION LAUNCHER</div>
+        <div class="small"><b id="aGame"></b> 한국어 패치 <b id="aVer"></b> · <span id="aDate"></span><br>
+          번역·제작: KR-AOS<br>홈페이지 kr-aos.win · 문의하는 곳은 홈페이지에 있습니다.</div>
+        <div class="btns" style="margin-top:16px">
+          <button class="btn" data-link="homepage">홈페이지</button>
+        </div>
+      </div>
+    </div>
+    <div class="box" id="helpBox">
+      <h2>도움말</h2>
+      <p class="small">배포한 런처를 쓰는 방법입니다. 공개 소스로는 설치할 수 없습니다.</p>
+      <ol class="help">
+        <li>게임을 완전히 끄고, Steam은 켜서 게임을 구매한 계정으로 로그인해 둡니다.</li>
+        <li>홈에서 <b>패치 상태 확인하기</b>를 누르면 Steam에 설치된 게임 폴더를 찾아 상태를 보여 줍니다.</li>
+        <li><b>패치 설치하기</b>를 누릅니다. 원본은 자동으로 백업됩니다.</li>
+        <li>Steam에서 Defilade를 실행하면 <b>바로 한국어</b>로 나옵니다. 영어로 바꾸려면 게임 옵션 → LANGUAGE 에서 ENGLISH 를, 다시 한국어로 하려면 「한국어」를 고르세요(게임이 막 업데이트되었을 때는 「简体中文」 단추가 한국어입니다).</li>
+        <li>게임이 업데이트되면 번역이 있는 글은 한국어로, 새로 생긴 글은 영어로 나옵니다. 모두 영어로 나오면 런처를 열어 안내대로 다시 설치하세요.</li>
+        <li>되돌리려면 <b>한글패치 › 원래대로 되돌리기</b> 또는 Steam의 "게임 파일 무결성 검사"를 쓰세요.</li>
+      </ol>
+    </div>
+    <div class="box small">이 패치는 비공식 팬 제작물이며, 개발사가 만들거나 관리하는 것은 아닙니다. Steam 정품으로 설치된 게임에서만 설치됩니다. 세이브는 건드리지 않습니다.
+      배포 파일에는 게임 파일이 들어 있지 않으며, 런처가 내 PC의 게임 파일에서 화면 글을 다루는 스크립트만 고칩니다.</div>
+  </section>
+
+  <!-- 하단 바 -->
+  <footer id="foot">
+    <span class="dot busy" id="fDot"></span><span id="footMsg">준비 중…</span>
+    <button class="flink" id="fHelp"><svg viewBox="0 0 24 24"><path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1.5V9h5.5zM8 12v2h8v-2zm0 4v2h8v-2z"/></svg>도움말</button>
+    <span class="fsep"></span>
+    <button class="flink" data-link="homepage"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.6 15.6 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4a14 14 0 0 1 1.9 4h-3.8A14 14 0 0 1 12 4zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.6 15.6 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.4-3.6A15.6 15.6 0 0 0 8.1 8zM12 20a14 14 0 0 1-1.9-4h3.8A14 14 0 0 1 12 20zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.2 5.6a15.6 15.6 0 0 0 1.4-3.6h3a8 8 0 0 1-4.4 3.6zm1.8-5.6a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z"/></svg>홈페이지</button>
+  </footer>
+
+  <div id="modal"><div class="mb"><h3 id="mT"></h3><p id="mP"></p><div class="btns" id="mB"></div></div></div>
+</div>
+<script src="catalog-fallback.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

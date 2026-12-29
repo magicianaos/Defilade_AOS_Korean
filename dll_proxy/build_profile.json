@@ -1,0 +1,12 @@
+{
+	"enabled_classes": [
+		"OS",
+		"ProjectSettings",
+		"FileAccess",
+		"HashingContext",
+		"ResourceLoader",
+		"FontFile",
+		"JSON",
+		"Resource"
+	]
+}
