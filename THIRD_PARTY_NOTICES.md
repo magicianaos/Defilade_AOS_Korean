@@ -32,7 +32,8 @@
 | 도현 1.001 (© 2018 The Do Hyeon Project Authors) | 고를 수 있는 글꼴 | SIL OFL 1.1 | `KR-AOS_DoHyeon_OFL.txt` |
 | Neo둥근모 1.601 (© 2017-2021 Eunbin Jeong (Dalgona.), Reserved Font Name 'Neo둥근모' 등) | 고를 수 있는 글꼴 | SIL OFL 1.1 | `KR-AOS_NeoDunggeunmo_OFL.txt` |
 
-- **proxy-tools 0.1.0**: PyPI 배포본(`proxy_tools-0.1.0.tar.gz`, SHA-256 `ccb3751f529c047e2d8a58440d86b205303cf0fe8146f784d1cbcd94f0a28010`)을 확인했으나 라이선스 원문 파일이 없습니다. 배포 정보에는 MIT 라고 적혀 있고, 소스 머리말에는 Werkzeug 에서 가져왔으며 BSD 라고 적혀 있습니다(저작권 표시: 2013 Armin Ronacher, 2014 Jonathan Tushman 이 고침). 배포한 런처(v1.5.17)와 v1.5.18 준비판에 이 꾸러미가 들어 있는 것을 확인했습니다. 배포판의 고지문에는 원문을 모두 실었다고 적혀 있으나 이 꾸러미의 원문은 빠져 있습니다. 어느 조건이 맞는지는 확인하지 못했고, 다음 판에서 고칩니다.
+- **proxy-tools 0.1.0**: PyPI 배포본(`proxy_tools-0.1.0.tar.gz`, SHA-256 `ccb3751f529c047e2d8a58440d86b205303cf0fe8146f784d1cbcd94f0a28010`)을 확인했으나 라이선스 원문 파일이 없습니다. 배포 정보에는 MIT 라고 적혀 있고, 소스 머리말에는 Werkzeug 에서 가져왔으며 BSD 라고 적혀 있습니다(저작권 표시: 2013 Armin Ronacher, 2014 Jonathan Tushman 이 고침). 배포한 런처(v1.5.21)에 이 꾸러미가 들어 있는 것을 확인했습니다. 배포판의 고지문에는 원문을 모두 실었다고 적혀 있으나 이 꾸러미의 원문은 빠져 있습니다. 어느 조건이 맞는지는 확인하지 못했고, 배포판의 고지문은 아직 고치지 못했습니다.
 - Microsoft Edge WebView2 런타임, Visual Studio C++ 도구와 Windows SDK 는 Microsoft 의 조건을 따릅니다. 이 저장소에 넣지 않았습니다.
 - SCons 4.11.1(MIT)은 DLL 빌드 도구입니다. 이 저장소에 넣지 않았습니다.
+- v1.5.21 수동 설치 zip 에는 Sentry for Godot 2.4.0(MIT)의 DLL 하나가 들어 있고, 라이선스 원문은 그 zip 의 「라이선스_고지.txt」에 있습니다. 이 저장소에는 넣지 않았습니다.
 - Defilade, Sentry DLL, Steam 관련 파일은 각 권리자의 것이며 이 저장소에 없습니다.

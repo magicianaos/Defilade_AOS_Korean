@@ -4,12 +4,15 @@
 #include <cstring>
 #include <cwchar>
 #include <map>
+#include <memory>
 #include <new>
 #include <string>
+#include <vector>
 
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/font_file.hpp>
 #include <godot_cpp/classes/hashing_context.hpp>
+#include <godot_cpp/classes/json.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
@@ -18,6 +21,7 @@
 
 #include "font_faces.hpp"
 #include "language_pref.hpp"
+#include "script_store.hpp"
 #include "table_merge.hpp"
 
 using namespace godot;
@@ -114,6 +118,11 @@ struct Report {
     kraos::TableCheck check;
     bool mounted = false;         // the Korean table is in place
     bool korean_good = false;     // ko.json was read and is fine
+    bool battle = false;          // the battle process (no screen)
+    const char *scripts = "none"; // applied, or why the game's own scripts stay
+    int script_count = 0, script_made = 0;
+    unsigned script_ms = 0;
+    char script_name[96]{};       // the script that stopped it
 } report;
 
 bool folder_file(wchar_t (&path)[32768], const wchar_t *name) {
@@ -122,24 +131,7 @@ bool folder_file(wchar_t (&path)[32768], const wchar_t *name) {
 }
 
 // Write under a temporary name, then swap it in: a reader never sees half a file.
-bool replace_file(const wchar_t *path, const void *data, DWORD size) {
-    static wchar_t temp[32768];
-    if (_snwprintf_s(temp, ARRAYSIZE(temp), _TRUNCATE, L"%ls.%lu.tmp", path, GetCurrentProcessId()) <= 0) {
-        return false;
-    }
-    HANDLE file = CreateFileW(temp, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        return false;
-    }
-    DWORD written = 0;
-    bool ok = WriteFile(file, data, size, &written, nullptr) && written == size;
-    ok = CloseHandle(file) && ok;
-    if (ok && MoveFileExW(temp, path, MOVEFILE_REPLACE_EXISTING)) {
-        return true;
-    }
-    DeleteFileW(temp);
-    return false;
-}
+using kraos::replace_file;
 
 // Leave a small record for the launcher (KR-AOS_Korean\_kraos_status.json):
 // applied = Korean table mounted (missing = lines of the game's table that stay English, han = those
@@ -147,13 +139,14 @@ bool replace_file(const wchar_t *path, const void *data, DWORD size) {
 // merged in, skipped = the game's own table kept (reason says why).
 void write_status() {
     static wchar_t path[32768];
-    char text[512];
+    char text[1024];
     const int n = std::snprintf(text, sizeof(text),
             "{\"result\":\"%s\",\"reason\":\"%s\",\"original_keys\":%zu,\"korean_keys\":%zu,\"missing\":%zu,\"han\":%zu,"
-            "\"language\":\"%s\",\"loader\":\"v1.5.15\"}\n",
+            "\"language\":\"%s\",\"scripts\":\"%s\",\"script_count\":%d,\"script_made\":%d,\"script_ms\":%u,\"script_name\":\"%s\","
+            "\"loader\":\"v1.5.19\"}\n",
             report.result, report.reason, report.check.original_keys, report.check.korean_keys, report.check.missing,
-            report.check.han, report.language);
-    if (n > 0 && n < static_cast<int>(sizeof(text)) && folder_file(path, L"_kraos_status.json")) {
+            report.check.han, report.language, report.scripts, report.script_count, report.script_made, report.script_ms, report.script_name);
+    if (n > 0 && n < static_cast<int>(sizeof(text)) && folder_file(path, report.battle ? L"_kraos_status_battle.json" : L"_kraos_status.json")) {
         replace_file(path, text, static_cast<DWORD>(n));
     }
 }
@@ -166,6 +159,30 @@ void finish(const char *result, const char *reason) {
 
 const wchar_t *wide(const Char16String &text) {
     return reinterpret_cast<const wchar_t *>(text.get_data());
+}
+
+// The packs with the Korean table, held until the game ends (the engine opens a pack again for every file in it).
+// False when the file cannot be held: then it is not used. `bytes`: what it must hold, when we know that.
+bool keep_pack(const String &path, const std::string *bytes = nullptr) {
+    static kraos::Held &held = *new kraos::Held;
+    kraos::HeldFile file = kraos::hold_file(wide(path.replace("/", "\\").utf16()), true);
+    if (!file.file || (bytes && file.bytes != *bytes)) {
+        return false;
+    }
+    held.push_back(std::move(file.file));
+    return true;
+}
+
+// The engine reports a failed resize and leaves the array short: stop there, never copy into it.
+PackedByteArray packed(const std::string &bytes) {
+    PackedByteArray out;
+    if (!bytes.empty()) {
+        if (out.resize(static_cast<int64_t>(bytes.size())) != OK || out.size() != static_cast<int64_t>(bytes.size())) {
+            throw std::bad_alloc();
+        }
+        std::memcpy(out.ptrw(), bytes.data(), bytes.size());
+    }
+    return out;
 }
 
 // The whole file, or empty when it is missing, empty or beyond max_table (then too_large is set).
@@ -213,11 +230,8 @@ Ref<FontFile> picked_font(const String &assets, const Ref<FontFile> &base) {
         return base;
     }
     const String path = assets.path_join(face->file);
-    if (!FileAccess::file_exists(path)) {
-        return base;
-    }
     // Read once: the bytes that are checked are the bytes that are used.
-    PackedByteArray data = FileAccess::get_file_as_bytes(path);
+    PackedByteArray data = packed(read_bytes(path));
     Ref<HashingContext> sum;
     sum.instantiate();
     if (data.is_empty() || sum->start(HashingContext::HASH_SHA256) != OK || sum->update(data) != OK ||
@@ -301,24 +315,32 @@ void mount_korean() {
     // fallbacks through Language._font_on, with the same defaults as v1.3.
     Ref<FontFile> font;
     font.instantiate();
-    if (font->load_dynamic_font(assets.path_join("ko.ttf")) != OK || !font->has_char(U'\uD55C')) {
+    font->set_data(packed(read_bytes(assets.path_join("ko.ttf"))));   // empty when missing or too large: no letters then
+    if (!font->has_char(U'\uD55C')) {
         finish("skipped", "font_failed");
         return;
     }
     font = picked_font(assets, font);
-    auto *keep_alive = new Ref<FontFile>(font);
+    auto keep_alive = std::make_unique<Ref<FontFile>>(font);
+    if (!keep_pack(active_pack)) {
+        finish("skipped", "overlay_not_held");
+        return;
+    }
     const bool mounted = settings->load_resource_pack(active_pack, true, 0);
     if (!mounted) {
-        delete keep_alive;
         finish("skipped", "mount_failed");
         return;
     }
 
     // Keep the resource alive in the engine cache until SCENE teardown.
-    cached_font = keep_alive;
+    cached_font = keep_alive.release();
     font->take_over_path(font_resource);
     report.mounted = true;
-    if (report.check.missing) {
+    // Look at the table the engine now gives, not only at ko.json: an overlay of another version (a missing line, or a
+    // line worded in another way) is put right too.
+    const std::string table = read_bytes(language_table);
+    std::string given;
+    if (!kraos::merge_tables(original.data(), original.size(), table.data(), table.size(), given).ok || report.check.missing || given != merged) {
         finish("partial", "merge_failed");   // stays when the lines below do not come through
         if (!mount_merged(settings, assets, active_pack, merged)) {
             return;
@@ -347,12 +369,211 @@ void activate_localization() {
         report.folder[0] = L'\0';
         return;
     }
+    report.battle = kraos::no_screen(GetCommandLineW());
     const DWORD folder = GetFileAttributesW(report.folder);
     if (folder == INVALID_FILE_ATTRIBUTES || !(folder & FILE_ATTRIBUTE_DIRECTORY)) {
         report.folder[0] = L'\0';   // no Korean files at all: the game is on its own
         return;
     }
     reported<mount_korean>();
+}
+
+// The full patch without the launcher: before the engine reads the first game script, put our versions of the screen
+// scripts together from the player's own files (scripts.json: which of their tokens stay, and the tokens we wrote),
+// keep them in the player's Godot folder, and point the engine at them. Defilade.pck and Defilade.exe are not touched.
+// All or nothing: one script we do not know, one result with another hash, one file that cannot be written, and
+// nothing is mounted (the game's own scripts, with the Korean table as before).
+// The battle process (no screen) gets only the scripts that word the report (battle.pck); its rules stay the game's own.
+
+String kraos_sha256(const PackedByteArray &data) {
+    Ref<HashingContext> sum;
+    sum.instantiate();
+    if (data.is_empty() || sum->start(HashingContext::HASH_SHA256) != OK || sum->update(data) != OK) {
+        return {};
+    }
+    return sum->finish().hex_encode();
+}
+
+std::string plain(const Variant &text) {
+    const CharString bytes = String(text).utf8();
+    return std::string(bytes.get_data(), static_cast<std::size_t>(bytes.length()));
+}
+
+// A number of scripts.json (JSON gives floats). False when it is not a whole number of a sensible size.
+bool whole(const Variant &from, int64_t &to) {
+    if (from.get_type() != Variant::FLOAT && from.get_type() != Variant::INT) {
+        return false;
+    }
+    const double v = static_cast<double>(from);
+    if (!(v >= -static_cast<double>(kraos::max_script) && v <= static_cast<double>(kraos::max_script))) {
+        return false;
+    }
+    to = static_cast<int64_t>(v);
+    return static_cast<double>(to) == v;
+}
+
+// One rule of scripts.json. False when its form is not what we write.
+bool read_rule(const Dictionary &row, kraos::ScriptRule &rule) {
+    if (row.get("i", Variant()).get_type() != Variant::ARRAY || row.get("c", Variant()).get_type() != Variant::ARRAY ||
+            row.get("o", Variant()).get_type() != Variant::ARRAY || !whole(row.get("k", Variant()), rule.values_end)) {
+        return false;
+    }
+    const Array names = row["i"], values = row["c"], ops = row["o"];
+    for (int64_t i = 0; i < names.size(); ++i) {
+        const String name = names[i];
+        std::u32string to;
+        for (int64_t k = 0; k < name.length(); ++k) {
+            to.push_back(static_cast<char32_t>(name.unicode_at(k)));
+        }
+        rule.names.push_back(std::move(to));
+    }
+    for (int64_t i = 0; i < values.size(); ++i) {
+        std::string value;
+        if (!kraos::from_base64(plain(values[i]), value)) {
+            return false;
+        }
+        rule.values.push_back(std::move(value));
+    }
+    for (int64_t i = 0; i < ops.size(); ++i) {
+        if (ops[i].get_type() != Variant::ARRAY || Array(ops[i]).size() != 3) {
+            return false;
+        }
+        const Array from = ops[i];
+        kraos::ScriptOp op;
+        if (!whole(from[1], op.count)) {
+            return false;
+        }
+        op.own = from[0].get_type() == Variant::STRING;
+        if (op.own) {
+            if (from[2].get_type() != Variant::ARRAY || !kraos::from_base64(plain(from[0]), op.bytes)) {
+                return false;
+            }
+            const Array starts = from[2];
+            for (int64_t k = 0; k < starts.size(); ++k) {
+                op.starts.push_back(0);
+                if (!whole(starts[k], op.starts.back())) {
+                    return false;
+                }
+            }
+        } else if (!whole(from[0], op.from) || !whole(from[2], op.shift)) {
+            return false;
+        }
+        rule.ops.push_back(std::move(op));
+    }
+    return true;
+}
+
+std::string build_script(const PackedByteArray &raw, const Dictionary &row) {
+    kraos::ScriptRule rule;
+    if (raw.size() < 28 || std::memcmp(raw.ptr(), "GDSC", 4) || !read_rule(row, rule)) {
+        return {};
+    }
+    const int64_t size = raw.decode_u32(8);
+    PackedByteArray body = raw.slice(12);
+    if (size) {
+        if (size > static_cast<int64_t>(kraos::max_script)) {
+            return {};
+        }
+        body = body.decompress(size, 2);   // 2: FileAccess.COMPRESSION_ZSTD
+        if (body.size() != size) {
+            return {};
+        }
+    }
+    return kraos::assemble_script(std::string(reinterpret_cast<const char *>(body.ptr()),
+            static_cast<std::size_t>(body.size())), static_cast<uint32_t>(raw.decode_u32(4)), rule);
+}
+
+// What script_store.hpp needs to know from the engine.
+struct GameScripts {
+    Dictionary rows;
+
+    static String path(const std::string &name) { return String("res://") + String(name.c_str()); }
+    Dictionary rule(const std::string &name, const std::string &sum) const {
+        const Variant known = rows.get(String(name.c_str()), Variant());
+        const Variant row = known.get_type() == Variant::DICTIONARY ? Dictionary(known).get(String(sum.c_str()), Variant()) : Variant();
+        return row.get_type() == Variant::DICTIONARY ? Dictionary(row) : Dictionary();
+    }
+    bool read_already(const std::string &name) const { return ResourceLoader::get_singleton()->has_cached(path(name)); }
+    std::string original(const std::string &name) const { return read_bytes(path(name) + String("c")); }
+    std::string sha256(const std::string &bytes) const { return plain(kraos_sha256(packed(bytes))); }
+    std::string result(const std::string &name, const std::string &sum) const { return plain(rule(name, sum).get("r", "")); }
+    std::string build(const std::string &name, const std::string &sum, const std::string &raw) const {
+        return build_script(packed(raw), rule(name, sum));
+    }
+};
+
+const char *mount_scripts() {
+    static kraos::Held &held = *new kraos::Held;   // open until the game ends: nobody can change what we have checked
+    const String assets = korean_folder();
+    const String rules = assets.path_join("scripts.json");
+    if (FileAccess::file_exists(assets.path_join("_kraos_no_scripts.txt"))) {
+        return "switched_off";
+    }
+    if (!FileAccess::file_exists(rules)) {
+        return "none";
+    }
+    const String pack = assets.path_join(report.battle ? "battle.pck" : "remap.pck");
+    const std::string text = read_bytes(rules);
+    const Variant parsed = JSON::parse_string(String::utf8(text.data(), static_cast<int64_t>(text.size())));
+    const Dictionary doc = parsed.get_type() == Variant::DICTIONARY ? Dictionary(parsed) : Dictionary();
+    const std::string folder = plain(doc.get("folder", ""));
+    GameScripts game{ doc.get("scripts", Dictionary()) };
+    if (game.rows.is_empty() || !kraos::script_folder_ok(folder)) {
+        return "rules_unreadable";
+    }
+    // The pack only says "read this script from that folder". It must be the one made together with these rules, and it
+    // stays held: the engine opens it again for every script.
+    const char *pack_name = report.battle ? "battle.pck" : "remap.pck";
+    const Dictionary packs = doc.get("packs", Dictionary());
+    kraos::HeldFile paths = kraos::hold_file(wide(pack.replace("/", "\\").utf16()), true);
+    if (!paths.file) {
+        return "pack_missing";
+    }
+    if (game.sha256(paths.bytes) != plain(packs.get(pack_name, ""))) {
+        return "pack_differs";
+    }
+    std::vector<std::string> names, wanted;
+    const Array all = game.rows.keys(), battle = doc.get("battle", Array());
+    for (int64_t i = 0; i < all.size(); ++i) {
+        names.push_back(plain(all[i]));
+    }
+    for (int64_t i = 0; i < battle.size(); ++i) {
+        wanted.push_back(plain(battle[i]));
+    }
+    auto *settings = ProjectSettings::get_singleton();
+    const Char16String home = settings->globalize_path(String("user://").path_join(String(folder.c_str()))).replace("/", "\\").utf16();
+    std::string at;
+    const char *why = kraos::prepare_scripts(game, names, report.battle ? wanted : names, wide(home), held, report.script_made, at);
+    if (why) {
+        std::snprintf(report.script_name, sizeof(report.script_name), "%s", kraos::script_path_ok(at) ? at.c_str() : "?");
+        return why;
+    }
+    held.push_back(std::move(paths.file));   // everything that can run out of memory is done before the next line
+    if (!settings->load_resource_pack(pack, true, 0)) {   // the only step that changes what the engine reads
+        held.clear();
+        return "mount_failed";
+    }
+    report.script_count = static_cast<int>(report.battle ? wanted.size() : names.size());
+    return "applied";
+}
+
+void activate_scripts() {
+    if (!report.folder[0] || !report.mounted) {
+        return;   // no Korean table: the game's own scripts
+    }
+    const PackedStringArray args = OS::get_singleton()->get_cmdline_args();
+    if (args.has("--script") || args.has("-s")) {
+        return;
+    }
+    const ULONGLONG t0 = GetTickCount64();
+    report.scripts = "internal_error";
+    try {
+        report.scripts = mount_scripts();
+    } catch (const std::bad_alloc &) {
+        report.scripts = "no_memory";
+    }
+    report.script_ms = static_cast<unsigned>(GetTickCount64() - t0);
+    write_status();
 }
 
 #ifndef KRAOS_NO_LANGUAGE
@@ -414,8 +635,8 @@ bool choice_ready(const String &path) {
 
 void choose_language() {
     const PackedStringArray args = OS::get_singleton()->get_cmdline_args();
-    if (args.has("--headless") || args.has("--script") || args.has("-s")) {
-        return;   // the battle process and other runs without a screen
+    if (args.has("--script") || args.has("-s")) {
+        return;   // runs without the game (the battle process does not come here)
     }
     auto *loader = ResourceLoader::get_singleton();
     Ref<Resource> script;
@@ -479,7 +700,7 @@ void dress_hand_fonts() {
 }
 
 void start_language() {
-    if (!report.folder[0]) {
+    if (!report.folder[0] || report.battle) {
         return;
     }
     try {
@@ -521,6 +742,11 @@ void note_crash() {
 void on_initialize(ModuleInitializationLevel level) {
     if (level == MODULE_INITIALIZATION_LEVEL_SCENE && !guard_localization(activate_localization)) {
         guard_localization(note_crash);
+    }
+    // Its own step: when it fails, the Korean table above stays. Mounting is its last act, so a crash before that
+    // changes nothing; handles it had open stay open until the game ends.
+    if (level == MODULE_INITIALIZATION_LEVEL_SCENE && !guard_localization(activate_scripts)) {
+        guard_localization(write_status);       // says internal_error, not what the last start left there
     }
 }
 
