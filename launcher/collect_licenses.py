@@ -10,7 +10,7 @@ out.mkdir(exist_ok=True)
 versions = {}
 for distribution in importlib.metadata.distributions():
     name = distribution.metadata['Name']
-    if name.lower() in ('pip', 'setuptools'):
+    if name.lower() == 'pip':
         continue
     versions[name] = distribution.version
     for item in distribution.files or []:
@@ -24,5 +24,6 @@ for name in ('LICENSE.txt','LICENSE'):
     if (base / name).is_file():
         (out / 'Python_LICENSE.txt').write_bytes((base / name).read_bytes())
 (out / 'Dependency_Versions.json').write_text(json.dumps(versions, indent=2), encoding='utf-8')
-(out / 'Fan_Translation_Notice.txt').write_text('AOS 비공식 팬 번역입니다. Defilade(Steam) 구매가 필요합니다. 게임 통 파일을 배포하지 않으며, 설치할 때 사용자 PC 의 Defilade.pck 에서 화면 글을 다루는 게임 스크립트만 고칩니다(바뀌는 부분의 원본은 게임 폴더에 백업). 한글 표시는 함께 설치되는 ko.ttf(Noto Sans KR 굵기 600 고정 수정본, SIL Open Font License 1.1)를 사용하며, 게임 설정에서 함께 설치되는 다른 글꼴 7개(모두 SIL Open Font License 1.1, 원본 파일 그대로)로 바꿀 수 있습니다.', encoding='utf-8')
+# 원문이 설치본에 들어 있지 않은 것(proxy_tools)과 다른 묶음 안에 든 것(zstd·WebView2·setuptools 하위 묶음), Fan_Translation_Notice.txt 는 손으로 넣은 파일을 그대로 쓴다.
+# 빠진 것은 build.py 의 audit_licenses 가 빌드 전에 멈춘다.
 print('License files:', len(list(out.iterdir())))

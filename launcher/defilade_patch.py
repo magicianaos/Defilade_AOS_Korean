@@ -49,21 +49,18 @@ BACKUP_SUB = 'Defilade'
 # 지원 빌드(맨 앞 = 주 빌드, 최신). 새 빌드 대응 = 여기에 한 항목(+ 설치 자료 만들기). 옛 빌드는 Steam 이 더 내려 주지 않으면 뺀다.
 # [공개하지 않음] 배포판에는 빌드마다 정품 확인에 쓰는 값이 더 있다.
 BUILDS = {
-    '27764010': {   # Steam 공개 빌드(v0.1.283, 병사 행동·건물 소탕·난이도). pck 만 바뀜(exe·dll 은 27745943 과 같음)
+    '27839213': {   # Steam 공개 빌드(v0.1.287, 반군 지하 갱도 개편·드론 제한). pck 만 바뀜(exe·dll 은 27764010 과 같음)
+        'game_version': 'v0.1.287',
+        'exe_sha': 'a8132ab75b273c3244e51f0bb4e2fa7e61329d5da5cfd663b155e05902434b58', 'exe_size': 259065065,
+        'pck_sha': 'a3f7ac317d9d43551cec19a7369c567763f74669918e72f57d745e05bb6a57c0', 'pck_size': 8189604236,
+        'sentry_sha': 'ffe77c03e570968b34f0302503927bad00912e9fe2ce52b46b8c65080199d7c8', 'sentry_size': 1666560,
+    },
+    '27764010': {   # Steam 공개 빌드(v0.1.283, 병사 행동·건물 소탕·난이도). pck 만 바뀜(exe·dll 은 앞 빌드와 같음)
         'game_version': 'v0.1.283',
         'exe_sha': 'a8132ab75b273c3244e51f0bb4e2fa7e61329d5da5cfd663b155e05902434b58', 'exe_size': 259065065,
         'pck_sha': '157977b4e7de43ee231ad9a766909480069aed9b39245f64336fca72fa9c4e8c', 'pck_size': 7508401116,
         # 업데이트 안전망: 이 빌드의 원래 Sentry 확장 DLL(이 파일을 kraos_sentry_orig.dll 로 보존하고 같은 이름에 대리 DLL)
         'sentry_sha': 'ffe77c03e570968b34f0302503927bad00912e9fe2ce52b46b8c65080199d7c8', 'sentry_size': 1666560,
-    },
-    '27745943': {
-        'game_version': 'v0.1.281',
-        'exe_sha': 'a8132ab75b273c3244e51f0bb4e2fa7e61329d5da5cfd663b155e05902434b58',
-        'exe_size': 259065065,
-        'pck_sha': 'b85480cf0fa23218f2dc1b765e330a5538c32bb979fb69560e635bf32d5f8dd8',
-        'pck_size': 7501791964,
-        'sentry_sha': 'ffe77c03e570968b34f0302503927bad00912e9fe2ce52b46b8c65080199d7c8',
-        'sentry_size': 1666560,
     },
 }
 SUPPORTED_BUILDS = tuple(BUILDS)

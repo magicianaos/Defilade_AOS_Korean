@@ -291,7 +291,7 @@ async function run(kind, auto) {
     const why = blockedReason();
     if (why) { await alertBox('설치할 수 없습니다', why); return; }
     if (!auto && !(await confirmBox('한글패치를 설치할까요?',
-      '· 게임을 완전히 꺼 주세요. Steam은 켜서 로그인해 두세요.\n· 설치 전에 Steam에 게임 소유를 확인합니다.\n· Defilade.pck 에서 화면 글을 다루는 스크립트 97~98개를 고치고, 한국어 표·글꼴을 KR-AOS_Korean 폴더에 넣습니다.\n· 업데이트 안전망: Sentry DLL 을 kraos_sentry_orig.dll 로 이름만 바꿔 보존하고 그 자리에 한국어 로더를 둡니다.\n· 바뀌는 부분의 원본은 게임 폴더 안 "' + S.info.backup_dir + '" 폴더에 저장합니다.\n· pck 확인에 수십 초 걸릴 수 있습니다. 세이브는 건드리지 않습니다.\n· 설치 뒤 게임을 켜면 바로 한국어로 나옵니다.', '설치하기'))) return;
+      '· 게임을 완전히 꺼 주세요. Steam은 켜서 로그인해 두세요.\n· 설치 전에 Steam에 게임 소유를 확인합니다.\n· Defilade.pck 에서 화면 글을 다루는 스크립트 98개를 고치고, 한국어 표·글꼴을 KR-AOS_Korean 폴더에 넣습니다.\n· 업데이트 안전망: Sentry DLL 을 kraos_sentry_orig.dll 로 이름만 바꿔 보존하고 그 자리에 한국어 로더를 둡니다.\n· 바뀌는 부분의 원본은 게임 폴더 안 "' + S.info.backup_dir + '" 폴더에 저장합니다.\n· pck 확인에 수십 초 걸릴 수 있습니다. 세이브는 건드리지 않습니다.\n· 설치 뒤 게임을 켜면 바로 한국어로 나옵니다.', '설치하기'))) return;
   } else if (kind === 'reinstall') {
     if (!reinstallable(S.st)) { await alertBox('다시 설치할 수 없습니다', blockedReason() || '설치 상태를 다시 확인해 주세요.'); return; }
     if (!(await confirmBox('같은 판을 다시 설치할까요?',

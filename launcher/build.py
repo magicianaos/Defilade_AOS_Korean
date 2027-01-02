@@ -34,6 +34,9 @@ RELEASE = json.loads(RELEASE_FILE.read_text(encoding='utf-8'))
 VERSION = RELEASE['version']
 NAME = f'Defilade_KR_Patch_{VERSION}'
 PAYLOAD_FILES = {'manifest.json', 'ko.json', 'ko.ttf', 'KR-AOS_NotoSansKR_OFL.txt', 'kraos_proxy.dll', '_kraos_overlay.pck', *kr_fonts.FILES, 'mod/main.gd', 'mod/mod.json', 'mod/scripts.json', 'mod/remap.pck', 'mod/battle.pck'}   # v1.5: 업데이트 안전망 2개, v1.5.15: 고를 수 있는 글꼴과 라이선스
+SCRIPT_COUNT_TEXTS = ('launcher.py', 'ui/app.js', 'ui/index.html', 'licenses/Fan_Translation_Notice.txt', 'RELEASE_NOTES.template.md')   # 릴리즈 노트 틀은 이 저장소에 없다
+# 파이썬 묶음 이름으로 찾을 수 없는, 다른 묶음 안에 든 것의 원문
+EXTRA_LICENSES = ('Python_LICENSE.txt', 'zstd_LICENSE.txt', 'Microsoft_WebView2_LICENSE.txt', 'Microsoft_WebView2_NOTICE.txt', 'setuptools_vendored_LICENSES.txt')
 RELEASE_ALLOWED = {f'{NAME}.exe', 'RELEASE_NOTES.md', 'SHA256.txt', 'THIRD_PARTY_NOTICES.md'}
 FORBIDDEN_IN_EXE = ('defilade.pck', 'defilade.exe', '.gdc', '.gd', 'zh_cn.json', 'project.binary', 'steam_api64.dll',
                     'libsentry.windows.release.x86_64.dll', 'kraos_sentry_orig.dll', 'libgodotsteam.windows.template_release.x86_64.dll')
@@ -123,6 +126,24 @@ def audit_payload(payload):
     return manifest, total
 
 
+def audit_licenses(versions, lic):
+    """묶이는 파이썬 묶음마다 라이선스 원문(<이름>_…)이 licenses 폴더에 있어야 한다."""
+    names = [p.name.lower() for p in lic.iterdir() if p.stat().st_size]
+    absent = [n for n in versions if not any(f.startswith(tuple(n.lower().replace('-', '_') + s for s in ('_license', '_copying'))) for f in names)]
+    absent += [n for n in EXTRA_LICENSES if n.lower() not in names]
+    if absent:
+        raise RuntimeError('라이선스 원문이 없는 묶음: %s' % absent)
+
+
+def audit_script_count(manifest, texts):
+    """안내 글에 적힌 「스크립트 N개」가 이 판이 실제로 고치는 수와 같아야 한다."""
+    counts = sorted({len(b['resources']) for b in manifest['builds'].values()})
+    want = '스크립트 %s개' % '~'.join(str(n) for n in dict.fromkeys((counts[0], counts[-1])))
+    for path in texts:
+        if want not in path.read_text(encoding='utf-8'):
+            raise RuntimeError('%s 의 스크립트 수가 실제(%s)와 다름' % (path.name, want))
+
+
 def stage_ui(build_dir):
     """화면 파일 + 홈페이지 목록(games.json)으로 다른 AOS 한글화 기본 목록을 만든다. [뺌] 목록 파일과 그림 3장은 이 저장소에 없다."""
     ui = build_dir / 'ui_stage'
@@ -164,16 +185,17 @@ def render_notices(target, manifest):
     versions = json.loads((lic / 'Dependency_Versions.json').read_text(encoding='utf-8'))
     parts = [f'# THIRD-PARTY NOTICES — Defilade AOS Korean {VERSION}', '',
              '이 런처는 비공식 팬 제작 한글패치입니다. 게임 원본 파일은 어떤 형태로도 동봉하지 않습니다. '
-             '설치할 때 사용자 PC 의 Steam 정품 `Defilade.pck`(지원 빌드 ' + ', '.join(f"{b}: SHA-256 `{x['pck_sha256']}`" for b, x in manifest['builds'].items()) + ')에서 화면 글을 다루는 게임 스크립트(' + str(len(manifest['builds'][next(iter(manifest['builds']))]['resources'])) + '개)만 고칩니다.', '',
+             '설치할 때 사용자 PC 의 Steam 정품 `Defilade.pck`(지원 빌드 ' + ', '.join(f"{b}: SHA-256 `{x['pck_sha256']}`" for b, x in manifest['builds'].items()) + ')에서 화면 글을 다루는 게임 스크립트(' + str(len(manifest['builds'][next(iter(manifest['builds']))]['resources'])) + '개)를 고칩니다.', '',
              '업데이트 안전망(v1.5): 게임 폴더의 Sentry 확장 DLL(`libsentry.windows.release.x86_64.dll`, 원래 SHA-256 ' + ', '.join(sorted({f"`{v}`" for v in manifest['net']['sentry_sha256'].values()})) + ')을 같은 폴더에서 `kraos_sentry_orig.dll` 로 이름만 바꿔 보존하고, 그 자리에 AOS 가 만든 대리 DLL(godot-cpp 사용, SHA-256 `' + manifest['net']['dll']['sha256'] + '`)을 둡니다. 대리 DLL 은 원래 DLL 을 그대로 불러 이어 주고, `KR-AOS_Korean\\_kraos_overlay.pck`(한국어 표만 든 덧씌움)와 `ko.ttf` 를 불러옵니다. 원래 DLL 파일은 동봉하지 않습니다.', '',
              '## 구성 요소', '| 구성 요소 | 용도 | 라이선스 |', '| --- | --- | --- |',
              '| ko.ttf (Noto Sans KR 2.004 가변 글꼴에서 굵기 600 을 고정한 수정본, 이름 「Noto Sans KR KR-AOS SemiBold」) | 게임 폴더 `KR-AOS_Korean\\ko.ttf` 로 설치되는 한글 글꼴 | SIL Open Font License 1.1 (© 2014-2021 Adobe, Reserved Font Name \'Source\') — 전문 아래 수록, 설치 때 `KR-AOS_Korean\\KR-AOS_NotoSansKR_OFL.txt` 로 함께 복사 |',
              *[f"| {f['file']} ({f['about']}) — 원본 파일 그대로 | 게임 설정 「한글 글꼴」 칸에서 고를 수 있는 글꼴, 게임 폴더 `KR-AOS_Korean` 에 설치 | SIL Open Font License 1.1 — 원문 아래 {f['ofl'][1]}, 글꼴과 함께 복사. 받은 곳 {f['url']} |" for f in kr_fonts.EXTRA],
              '| Python 3.11 런타임 | 런처 실행 | Python Software Foundation License 등 — 전문 수록 |',
              '| PyInstaller / pyinstaller-hooks-contrib | 단일 exe 만들기 | GPL 2.0 + 부트로더 예외 / Apache 2.0·GPL — 전문 수록 |',
-             '| pywebview, bottle, pythonnet, clr_loader, cffi, pycparser, typing_extensions, packaging, altgraph, pywin32-ctypes | 런처 화면·실행 | 각 라이선스 전문 수록 |',
-             '| proxy_tools 0.1.0 | 런처 화면 | 받은 꾸러미에 라이선스 원문이 없음. 배포 정보에는 MIT, 소스 머리말에는 BSD(Werkzeug 에서 가져옴)로 적혀 있음 |',
-             '| pefile, pycryptodome, zstandard | 설치 | 각 라이선스 전문 수록 |',
+             '| pywebview, bottle, pythonnet, clr_loader, cffi, pycparser, proxy_tools, typing_extensions, packaging, altgraph, pywin32-ctypes, setuptools(안에 함께 든 묶음 포함) | 런처 화면·실행 | 각 라이선스 전문 수록 |',
+             '| Microsoft.Web.WebView2 1.0.3856.49 DLL (pywebview 에 동봉) | 런처 화면 | BSD 계열 — 전문·고지 수록 |',
+             '| domJSON 0.1.2 (pywebview 에 동봉, © 2013 Alex Zaslavsky) | 런처 화면 | MIT |',
+             '| pefile, pycryptodome, zstandard(Zstandard 1.6.0 포함) | 설치 | 각 라이선스 전문 수록 |',
              '| godot-cpp (godot-4.5-stable, 커밋 e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77) | 업데이트 안전망 대리 DLL(`kraos_proxy.dll` → 게임 폴더 `libsentry.windows.release.x86_64.dll`)에 정적으로 링크 | MIT License (© 2017-present Godot Engine contributors) — 전문 아래 godot-cpp_LICENSE.md |',
              '| 런처 화면 그림(bg.jpg·card.jpg·logo.jpg) | AOS 런처 공용 틀 | AOS 한글화 런처 공용 자산(출처 기록 없음) |', '',
              '## 의존성 버전 기록', '```json', json.dumps(versions, indent=2, ensure_ascii=False), '```', '']
@@ -231,6 +253,8 @@ def main():
     # [뺌] 제보 설정 파일 확인
     check_version_stamp(RELEASE)
     manifest, payload_size = audit_payload(payload)
+    audit_licenses(json.loads((HERE / 'licenses' / 'Dependency_Versions.json').read_text(encoding='utf-8')), HERE / 'licenses')
+    audit_script_count(manifest, [HERE / n for n in SCRIPT_COUNT_TEXTS])
     build_dir.mkdir(parents=True, exist_ok=True)
     ui, n_games = stage_ui(build_dir)
     print(f'다른 AOS 한글화 기본 목록: site\\games.json {n_games}개', flush=True)
